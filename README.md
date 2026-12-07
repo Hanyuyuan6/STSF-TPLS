@@ -194,7 +194,9 @@ python -m scripts.run_gradient_protocol \
 
 The runner refuses to overwrite its reserved output files, verifies exactly 360 records per repeat,
 and preserves the 0.3/0.3/0.4 schedule as exactly 108/108/144 optimizer steps rather than rounding
-whole epochs. Every reported statistic must be finite at every step; missing/undefined gradients fail
+whole epochs. The gradient statistics in the paper's Supplementary Material were measured before this runner
+was written, with whole-epoch stage boundaries after epochs 2 and 5 (80/120/160 steps), so the runner's
+108/108/144 phases do not reproduce those values exactly. Every reported statistic must be finite at every step; missing/undefined gradients fail
 the run rather than being dropped. It averages within each run/phase before assigning equal weight to the five repeats.
 `protocol.json` records the commands, environment, Git commit, and a working-tree snapshot hash that
 also covers untracked files; `summary.json` contains per-run means and the across-run ranges.
