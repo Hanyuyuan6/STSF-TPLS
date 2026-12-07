@@ -49,14 +49,9 @@ class GRUUNetPP(BaseSegmentationModel):
         self.init_feat_hw = int(init_feat_hw)                      # height/width of the initial feature map
         self.init_feat_ch = int(init_feat_ch)                      # number of initial feature channels
         self.use_multi_scale = bool(use_multi_scale)               # whether to use the multi-scale enhancement module
-        # NOTE: INERT / legacy key, not a knob: no post-hoc residual gate is implemented and no code in this class reads the attribute;
-        # flipping it builds a bit-identical network (measured: use_residual=False vs True → 36,843,495 params, identical state_dict key
-        # hashes; as a control, flipping use_scse does change the param count → the probe is valid). 29 configs declare
-        # `use_residual: false`, the paper's rev_*_tpls among them — they match training exactly, so the paper's checkpoints are unaffected;
-        # the key is still accepted because the config embedded in the paper's checkpoints carries it, so dropping it on the yaml side
-        # would make the two disagree. Accepting it explicitly (rather than letting **kwargs swallow it silently) is deliberate: a config
-        # key quietly absorbed by **kwargs is how an architecture mismatch goes unnoticed until the numbers are already published.
-        self.use_residual = bool(use_residual)                     # INERT: see above; no gate exists
+        # use_residual is not read in this class (no residual gate is implemented; True and False build the same 36,843,495-param
+        # network). It is accepted explicitly, not via **kwargs, because the configs and the configs stored in checkpoints carry it.
+        self.use_residual = bool(use_residual)                     # not read; see above
         self.use_aux = bool(use_aux_recon_head)                    # whether to use the auxiliary reconstruction head
         self.ms_blocks = int(ms_blocks)                            # number of multi-scale blocks
         self.use_se = bool(use_se)                                 # whether to use the SE attention module
@@ -66,12 +61,10 @@ class GRUUNetPP(BaseSegmentationModel):
         self.dp_prob = float(dp_prob)                              # DropPath probability
         self.upsample_target_ratio = float(upsample_target_ratio) # upsampling ratio
         self.upsample_target_size = int(upsample_target_size) if upsample_target_size is not None else None  # upsampling target size
-        # NOTE: INERT in this class (same status as use_residual above): both belonged to the original
-        # meanlast + Linear + FSRCNN lift. AttnLift consumes the full token sequence and builds its own
-        # query grid, so neither attribute is read after this line — setting them in a config changes
-        # nothing here. They ARE live in LiftUNetPP, which still uses the seed-then-conv lifts.
-        self.seq_pool = str(seq_pool)                              # INERT here; live in LiftUNetPP
-        self.seed_ch = int(seed_ch)                                # INERT here; live in LiftUNetPP
+        # seq_pool and seed_ch configure the seed-then-conv lifts used in LiftUNetPP. AttnLift consumes the full
+        # token sequence and builds its own query grid, so neither is read in this class.
+        self.seq_pool = str(seq_pool)                              # not read here; used in LiftUNetPP
+        self.seed_ch = int(seed_ch)                                # not read here; used in LiftUNetPP
 
         self.seq_len = self._compute_seq_len(self.bucket_size)    # compute the sequence length (number of GRU time steps)
         self.input_size = self.bucket_size // self.seq_len        # input feature length per time step
@@ -152,12 +145,8 @@ class GRUUNetPP(BaseSegmentationModel):
 
         self._init_weights()  # weight initialization
 
-    # NOTE: SHARED TAIL — duplicated verbatim in src/models/lift_unetpp.py
-    #    (_compute_seq_len · _build_adaptive_upsample · _init_weights · the ms_enhance/attn/aux/UNet++ tail).
-    #    LiftUNetPP(lift='attn') must stay numerically identical to this model so the released
-    #    lift ablation is a fair, capacity-matched comparison. EDIT BOTH FILES TOGETHER — a silent
-    #    divergence here biases the ablation. The invariant to preserve: built from the same config and seed,
-    #    LiftUNetPP(lift='attn') and this model must produce identical parameter counts and outputs.
+    # the methods below and the ms_enhance/attn/aux/UNet++ tail are duplicated in src/models/lift_unetpp.py, so that for the
+    # same config and seed LiftUNetPP(lift='attn') matches this model in parameter count and outputs (capacity-matched lift ablation).
     # compute the GRU sequence length, preferring the fixed common values, so bucket_size divides evenly and the sequence length stays sensible
     def _compute_seq_len(self, bucket_size: int) -> int:
         preferred = [64, 32, 16, 8]

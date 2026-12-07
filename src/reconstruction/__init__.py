@@ -1,4 +1,4 @@
-"""Reconstruction algorithms (TV dropped, FISTA-L1 added)"""
+"""Reconstruction algorithms: traditional ghost imaging and CS ghost imaging (ADMM-L1, FISTA-L1)."""
 
 from .gi import trad_gi_recon
 from .cs import (

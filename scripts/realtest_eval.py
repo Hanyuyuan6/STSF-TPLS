@@ -1,30 +1,29 @@
 # -*- coding: utf-8 -*-
-"""Rigorous, reproducible real-hardware MNIST digit-1 eval (rebuilds realtest_metrics on verifiable ground).
+"""Real-hardware MNIST digit-1 evaluation.
 
 Target: MNISTSegDataset test index 8 = digit "1". Physical DMD acquisition read from --real_dir:
   B_STSF-TPLS_MNIST_image_000008_run00{1,2}.mat  (keys: B raw bipolar, d_B differential).
-  The .mat captures are gitignored and not shipped — supply your own (see README).
+  The .mat captures are not in the repository; supply your own (see README).
 
-Three lifting strategies, ALL preprocessing bit-aligned to the repo (verified against
-base_dataset.py / bucket.py / predict_from_bucket.py):
+Three lifting strategies, with preprocessing matched to base_dataset.py / bucket.py /
+predict_from_bucket.py:
   STSF   = GRUUNetPP  (checkpoints/rev_mnist_tpls_m512_s42)  <- bucket = minmax(d_B[:512])
   SPIFS  = FCNUNetPP  (checkpoints/rev_mnist_fcn_m512_s42)   <- bucket = minmax(d_B[:512])
   TA-HSI = tradgi recon(d_B[:512] raw) -> ta_mnist_hsi segmenter (recon-image input)
 
-CRUX (why not just reuse predict_from_bucket): DL bucket models train on `patterns @ image` with
-patterns in {+1,-1} (Sylvester Hadamard) -> physical analog is the DIFFERENTIAL bucket d_B, NOT the
-all-positive B. load_bucket() picks the first >=M 1-D vector by mat-key order and could grab B by
-mistake. Here we FORCE d_B explicitly.
+The bucket models are trained on `patterns @ image` with patterns in {+1,-1} (Sylvester Hadamard),
+whose physical analog is the differential bucket d_B, not the all-positive B. The captures hold
+both, so this script reads d_B explicitly to match training.
 
-GT mask: MNISTSegDataset test index 8 -> (digit>0) -> resize128 NEAREST -> (>127). NOT literal
-torchvision test[8] — the test pool is subsampled, so dataset idx 8 maps to torchvision idx 40;
-literal test[8] is a "5". See build_gt() for the derivation.
+GT mask: MNISTSegDataset test index 8 -> (digit>0) -> resize128 NEAREST -> (>127). This differs
+from torchvision test[8]: the test pool is subsampled, so dataset idx 8 maps to torchvision idx 40,
+while torchvision test[8] is a "5". See build_gt() for the derivation.
 fg IoU: positive-class IoU = |pred & gt| / |pred | gt|  (== metrics iou_per[1]).
 
-sim_upper = clean simulated measurement of the SAME digit-1 image (phi @ img128, no hw noise) through
-the same three methods -> isolates the pure sim->real hardware gap on one identical target.
+sim_upper = clean simulated measurement of the same digit-1 image (phi @ img128, no hardware noise)
+through the same three methods, which isolates the sim-to-real hardware gap on one target.
 
-Run on the host that holds the checkpoints:
+Usage (needs the checkpoints listed in CKPT under checkpoints/):
   python -m scripts.realtest_eval --real_dir path/to/captures --out_dir realtest_out
 Outputs: <out_dir>/{metrics.json, <run>_<method>_mask.png, <run>_<method>_recon.png, montage.png}
 """
@@ -52,13 +51,10 @@ DEV = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 IMG = 128
 N = IMG * IMG
 M = 512
-# Defaults only — both are overridable on the CLI. The real-hardware .mat captures are gitignored
-# (see .gitignore `*.mat`) and never shipped; a public clone has none, so the hardware arms below
-# fall through the graceful skip path and only the simulated upper bound is reported unless you
-# pass --real_dir at your own captures.
+# Defaults, both overridable on the CLI. The .mat captures are gitignored (`*.mat`); when none are
+# found under --real_dir the hardware runs are skipped and only the simulated upper bound is reported.
 OUT = ROOT / 'realtest_out'
-REAL = ROOT / 'test'   # local default: the two MNIST captures live here (gitignored), alongside the
-                       # pytest suite, so local reproduction works with no --real_dir.
+REAL = ROOT / 'test'   # default --real_dir
 
 CKPT = {  # method -> checkpoint directory name (takes the *best*.pth inside it)
     'STSF':   'rev_mnist_tpls_m512_s42',
@@ -94,11 +90,11 @@ def seg_logits(model, x):
 
 
 def build_gt():
-    """CORRECT target = MNISTSegDataset test-index 8 (subsampled), NOT literal torchvision test[8].
-    specific_datasets.py:191-196 -> test pool=range(10000), cap=2000, sel=linspace(0,9999,2000).round();
-    dataset idx 8 -> torchvision idx sel[8]=40 = digit-1 (fg~6.1%). Literal test[8] is a '5' (the trap)."""
+    """Target = MNISTSegDataset test index 8 (subsampled pool), not torchvision test[8].
+    specific_datasets.py:189-194 -> test pool=range(10000), cap=2000, sel=linspace(0,9999,2000).round();
+    dataset idx 8 -> torchvision idx sel[8]=40 = digit-1 (fg~6.1%). torchvision test[8] is a '5'."""
     ds = torchvision.datasets.MNIST(str(ROOT / 'data_rev' / '_mnist_raw'), train=False, download=True)
-    sel = np.linspace(0, len(ds) - 1, 2000).round().astype(int)   # == specific_datasets.py:195
+    sel = np.linspace(0, len(ds) - 1, 2000).round().astype(int)   # == specific_datasets.py:193
     orig_idx = int(sel[8])                                        # dataset test idx 8 -> torchvision idx
     pil, label = ds[orig_idx]                            # PIL 'L' 28x28
     print(f'[GT] dataset test idx 8 -> torchvision idx {orig_idx}')
@@ -159,9 +155,7 @@ def main():
     img128, gt, label = build_gt()
     Image.fromarray((gt * 255).astype(np.uint8)).save(OUT / 'gt_mask.png')
     Image.fromarray((img128 * 255).astype(np.uint8)).save(OUT / 'target_img.png')
-    # NB: the torchvision index is printed by build_gt() itself (it is local to that function);
-    # referencing it here raised NameError and aborted the run right after the first line of
-    # output -- which made the script look like it had started successfully. Fixed 2026-07-23.
+    # the torchvision index is printed inside build_gt()
     print(f'[GT] MNISTSegDataset test idx 8, label={label} '
           f'gt_fg_pct={100*gt.mean():.2f}%')
 
@@ -202,7 +196,7 @@ def main():
             print(f'  {rk:7s} {meth:7s} fg_IoU={iou:.4f}  pred_fg%={100*mask.mean():.2f}')
 
     # run-to-run pairIoU (run-to-run stability): IoU(run001_mask, run002_mask) per method.
-    # Needs BOTH captures; with only one in --real_dir it is undefined, not zero.
+    # Needs both captures; with only one in --real_dir it is undefined, not zero.
     pair = {}
     if 'run001' in masks and 'run002' in masks:
         for meth in CKPT:
@@ -229,10 +223,7 @@ def main():
     print('\n[SAVED]', OUT / 'metrics.json')
     print(json.dumps(out, indent=2, ensure_ascii=False))
 
-    # montage: rows = whichever runs were actually found, cols = GT | STSF | SPIFS | TA_HSI.
-    # `runs` is populated only from captures present on disk (see :173-178), so the row list must
-    # follow it — hardcoding run001/run002 raised KeyError right after metrics.json was written,
-    # i.e. exactly on the ":180 continue without captures" path the README makes the default.
+    # montage: one row per capture found on disk plus sim; cols = GT | STSF | SPIFS | TA_HSI
     order = ['STSF', 'SPIFS', 'TA_HSI']
     rows = [rk for rk in ('run001', 'run002', 'sim') if rk in masks]
     tiles = []

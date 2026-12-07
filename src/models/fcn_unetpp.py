@@ -40,10 +40,9 @@ class FCNUNetPP(BaseSegmentationModel):
                  bilinear=True,
                  droppath_prob=0.0,
                  use_aux_recon_head=False,
-                 # NOTE: use_se / use_cbam / use_aspp are declared by the rev_*_fcn configs but land
-                 # in **kwargs here -- this model hardcodes them to off below. They ARE live in
-                 # GRUUNetPP / LiftUNetPP. Every shipped config sets them to the hardcoded values, so
-                 # no released run differs; changing them in a config would do nothing.
+                 # use_se / use_cbam / use_aspp from the rev_*_fcn configs land in **kwargs; this model
+                 # hardcodes them off below, the same values the configs set (they are used in
+                 # GRUUNetPP / LiftUNetPP).
                  **kwargs):
         super().__init__(img_size, classes)
 
@@ -59,7 +58,7 @@ class FCNUNetPP(BaseSegmentationModel):
 
         self.init_feat_dim = init_feat_ch * init_feat_hw * init_feat_hw
 
-        # 1. Encoder
+        # encoder
         self.encoder = nn.Sequential(
             nn.Linear(bucket_size, self.init_feat_dim),
             nn.LayerNorm(self.init_feat_dim),
@@ -67,7 +66,7 @@ class FCNUNetPP(BaseSegmentationModel):
             nn.Dropout(0.1)
         )
 
-        # 2. Spatial Upsample
+        # spatial upsampling
         target_hw = min(img_size // 2, 128)
         if init_feat_hw < target_hw:
             scale = target_hw // init_feat_hw
@@ -83,7 +82,7 @@ class FCNUNetPP(BaseSegmentationModel):
             fsrcnn_in_ch = init_feat_ch
             fsrcnn_in_hw = init_feat_hw
 
-        # 3. FSRCNN feature extraction
+        # FSRCNN feature extraction
         final_upscale = img_size // fsrcnn_in_hw
         self.feature_extraction = FSRCNNBlock(
             in_channels=fsrcnn_in_ch,
@@ -95,7 +94,7 @@ class FCNUNetPP(BaseSegmentationModel):
             dropout_rate=droppath_prob
         )
 
-        # 4. auxiliary reconstruction head (placed after FSRCNN, before UNet++)
+        # auxiliary reconstruction head (after FSRCNN, before UNet++)
         if self.use_aux:
             self.aux_head = nn.Sequential(
                 nn.Conv2d(unetpp_in_ch, unetpp_in_ch // 2, 3, 1, 1),
@@ -107,15 +106,15 @@ class FCNUNetPP(BaseSegmentationModel):
         else:
             self.aux_head = None
 
-        # 5. UNet++ segmentation network (simplified, without the advanced modules)
+        # UNet++ segmentation network without the SE/CBAM/ASPP modules
         self.segmentation = UNetPP(
             in_ch=unetpp_in_ch,
             base=unetpp_base,
             num_classes=classes,
             bilinear=bilinear,
-            use_se=False,      # no SE inside FCN
-            use_cbam=False,    # no CBAM inside FCN
-            use_aspp=False,    # no ASPP inside FCN
+            use_se=False,
+            use_cbam=False,
+            use_aspp=False,
             droppath_prob=0
         )
 
@@ -135,17 +134,17 @@ class FCNUNetPP(BaseSegmentationModel):
     def forward(self, bucket):
         B = bucket.size(0)
 
-        # 1. encode
+        # encode
         feat = self.encoder(bucket)
         feat = feat.view(B, self.init_feat_ch, self.init_feat_hw, self.init_feat_hw)
 
-        # 2. spatial upsampling
+        # spatial upsampling
         feat = self.spatial_upsample(feat)
 
-        # 3. FSRCNN feature extraction
+        # FSRCNN feature extraction
         feat = self.feature_extraction(feat)
 
-        # 4. auxiliary reconstruction output (intermediate supervision)
+        # auxiliary reconstruction output (intermediate supervision)
         aux = None
         if self.aux_head is not None:
             aux = self.aux_head(feat)
@@ -153,7 +152,7 @@ class FCNUNetPP(BaseSegmentationModel):
                 aux = F.interpolate(aux, size=(self.img_size, self.img_size),
                                   mode='bilinear', align_corners=False)
 
-        # 5. UNet++ segmentation
+        # UNet++ segmentation
         logits = self.segmentation(feat)
         if logits.size(-1) != self.img_size:
             logits = F.interpolate(logits, size=(self.img_size, self.img_size),

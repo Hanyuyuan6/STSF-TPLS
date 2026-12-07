@@ -151,4 +151,4 @@ EXPECTED_COUNT=$((33 * ${#SEED_ARRAY[@]}))
   --expected-count "$EXPECTED_COUNT" \
   "${validation_args[@]}"
 echo "RUN_ALL_${MODE^^}_CLEAN_DONE $(date +%H:%M:%S)"
-echo "For a complete paper audit, also run the separately documented TA, noise, rate, and mechanism sweeps."
+echo "To reproduce all paper results, also run the separately documented TA, noise, rate, and mechanism sweeps."

@@ -1,4 +1,4 @@
-"""Compressed-sensing reconstruction algorithms (CS ghost imaging, A is (M,N), with ADMM-L1 / FISTA-L1, DCT transform added, numerically safeguarded)"""
+"""Compressed-sensing ghost-imaging reconstruction (A is (M,N)): ADMM-L1 and FISTA-L1 in a DCT basis, with numerical safeguards."""
 
 from __future__ import annotations
 import numpy as np
@@ -52,7 +52,7 @@ def fista_l1_recon(
     img_size: int,
     l1_weight: float = 0.01,
     steps: int = 100,
-    step_scale: float = 1.0,     # tstep=step_scale/L;1.0=the standard 1/L step (L=N exactly). Once wrongly set to 0.01 -> ~100x understepping, returning an approximate back-projection
+    step_scale: float = 1.0,     # tstep = step_scale / L; 1.0 is the standard 1/L step (L = N exactly)
     device: Optional[torch.device | str] = None,
 ) -> np.ndarray:
     """
@@ -89,9 +89,7 @@ def fista_l1_recon(
         return z @ A_Psi
 
     # Lipschitz constant L = ||A_Psi||_2^2. Psi (DCT) is orthogonal and Phi Phi^T = N*I (the first M rows of the natural-order Hadamard matrix),
-    # so L = N holds exactly -- no estimate and no power iteration needed.
-    # L was once hardcoded to 1.0 (a factor N=16384 too small), which put tstep at 82x the 2/L divergence bound: the iteration overflowed to nan,
-    # and the nan_to_num below then silently squashed it to 0 -> at img_size=128 it returned a result bit-for-bit identical to an all-black image, and raised nothing at all.
+    # so L = N exactly; no estimate or power iteration is needed.
     L = float(N)
     tstep = float(step_scale) / L
     lam = float(l1_weight)

@@ -37,14 +37,14 @@ def call(model, x):
     return out["logits"] if isinstance(out, dict) else out
 
 
-# ---- models (random init; latency is weight-independent) ----
+# models (random init; latency is weight-independent)
 n_stsf, stsf = make("configs/experiments/rev_carvana_tpls.yaml")       # GRUUNetPP
 n_spifs, spifs = make("configs/experiments/rev_carvana_fcn.yaml")      # FCNUNetPP
 n_seg, seg = make("configs/experiments/rev_carvana_traditional.yaml")  # BaselineUNetPP
 
 bucket = torch.randn(B, M, device=DEVICE)
 
-# ---- preloaded operators (setup, NOT timed) ----
+# preloaded operators (setup, not timed)
 H_acquired = torch.from_numpy(get_hadamard_matrix(N, M)).float().to(DEVICE)    # GI: (M,N)
 patterns = _ensure_A_MN(get_hadamard_matrix(N, M), IMG)                        # ADMM: (M,N)
 Psi = torch.from_numpy(dct_2d_matrix(IMG)).float().to(DEVICE)

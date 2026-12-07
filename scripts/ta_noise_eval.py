@@ -3,7 +3,7 @@
 of the regime-reversal analysis.
 
 Noise model and calibration identical to `evaluate.py --noise_ref ac` (the image-free arm), so both
-families read measurements corrupted at the same SNR. The realizations are NOT shared: this arm uses
+families read measurements corrupted at the same SNR. The realizations are not shared: this arm uses
 batch_size=64 while the image-free arm uses the per-dataset cfg batch size, and on CUDA the Philox
 offset advances per kernel launch, so an equal --noise_seed still yields a different draw after the
 first batch. The comparison is matched-SNR, averaged over 3 noise seeds x 3 training seeds.
@@ -11,7 +11,7 @@ first batch. The comparison is matched-SNR, averaged over 3 noise seeds x 3 trai
   -> 8-bit roundtrip (mirrors the PNG the segmenter was trained on) -> BaselineUNetPP -> metrics json.
   sigma = std(raw[:, 1:]) * 10^(-SNR/20)     # row 0 = DC is excluded: that is the "ac" reference
 
-Config via env vars (defaults reproduce the released grid):
+Config via env vars (defaults reproduce the paper grid):
   SEEDS="42 43 44"  DATASETS="carvana mnist wbc"  METHODS="hsi cs"  SNRS="40 30 20 10"  NSEEDS="1 2 3"
 Output: results/ta_noise/ta_{ds}_{method}_s{seed}_snr{snr}_ns{ns}_test.json  (idempotent; skips done)
 Gracefully skips (logs MISS) when a ckpt is absent.

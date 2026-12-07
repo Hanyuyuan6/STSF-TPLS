@@ -18,21 +18,21 @@ class BaseSegmentationDataset(Dataset, ABC):
                  mode='train', preload=False, augmentation=None, transform=None, num_workers=None,
                  compute_bucket=True, perm_seed=None, bucket_noise_snr_db=None,
                  require_reconstruction_manifest=False):
-        self.root_dir = Path(root_dir)  # path to the dataset root directory
+        self.root_dir = Path(root_dir)
         self.mode = mode  # split: train, val, test, ...
         self.bucket_size = bucket_size  # length of the bucket signal
         self.img_size = img_size  # image size (square, width == height)
-        self.num_classes = num_classes  # number of segmentation classes
-        self.preload = preload  # whether to preload the samples into memory
-        self.augmentation = augmentation  # data augmentation function
-        self.transform = transform  # extra transform function
+        self.num_classes = num_classes
+        self.preload = preload
+        self.augmentation = augmentation
+        self.transform = transform
         self.compute_bucket = compute_bucket  # False = the bucket is computed in batch on the GPU by trainer/eval (speeds up carvana)
         self.perm_seed = perm_seed  # acquisition-order ablation: when not None, the rows of Φ get a fixed seeded permutation (same source as the GPU path, so the two agree)
         self.bucket_noise_snr_db = bucket_noise_snr_db  # measurement-domain noise (CPU path; None = off)
 
         if num_workers is None:
-            num_workers = max(1, mp.cpu_count() // 2)  # default to half the CPU cores
-        self.num_workers = num_workers  # number of worker processes reading the data
+            num_workers = max(1, mp.cpu_count() // 2)
+        self.num_workers = num_workers
 
         split_dir = self.root_dir / self.mode
         is_reconstruction_root = any(
@@ -42,9 +42,9 @@ class BaseSegmentationDataset(Dataset, ABC):
                 or (split_dir / '_dump_meta.json').exists()):
             validate_reconstruction_manifest(split_dir)
 
-        self.samples = self._scan_samples()  # scan the list of sample files
+        self.samples = self._scan_samples()
         if len(self.samples) == 0:
-            raise RuntimeError(f"No sample found: {self.root_dir}")  # error out when there is no sample
+            raise RuntimeError(f"No sample found: {self.root_dir}")
 
         # build the Hadamard matrix; with compute_bucket=False (bucket_on_gpu) no patterns are needed, which saves the large CPU matrix product and the shared memory
         self.patterns = None
@@ -61,20 +61,20 @@ class BaseSegmentationDataset(Dataset, ABC):
 
         self.cache = None  # sample cache, holds the images and masks when preloading
         if self.preload:
-            logging.info(f"Preloading {len(self.samples)} {self.mode} samples...")  # log the preload notice
-            self._preload_samples()  # run the preload
+            logging.info(f"Preloading {len(self.samples)} {self.mode} samples...")
+            self._preload_samples()
 
     def _preload_samples(self):
         self.cache = []
         for i in range(len(self.samples)):
             try:
-                img_pil, msk_pil = self._load_pair(i)  # load the image and mask as PIL objects
-                img_pil = img_pil.resize((self.img_size, self.img_size), Image.Resampling.LANCZOS)  # resize the image
-                msk_pil = msk_pil.resize((self.img_size, self.img_size), Image.Resampling.NEAREST)  # resize the mask
-                self.cache.append((img_pil, msk_pil))  # append to the cache list
+                img_pil, msk_pil = self._load_pair(i)
+                img_pil = img_pil.resize((self.img_size, self.img_size), Image.Resampling.LANCZOS)
+                msk_pil = msk_pil.resize((self.img_size, self.img_size), Image.Resampling.NEAREST)
+                self.cache.append((img_pil, msk_pil))
             except Exception as e:
-                logging.warning(f"Failed to preload sample {i}: {e}")  # preload failure log
-                self.cache.append(None)  # store None as a placeholder on failure
+                logging.warning(f"Failed to preload sample {i}: {e}")
+                self.cache.append(None)
 
     @abstractmethod
     def _scan_samples(self):
@@ -85,7 +85,7 @@ class BaseSegmentationDataset(Dataset, ABC):
         pass  # implemented by the subclass: load one image-mask pair
 
     def __len__(self):
-        return len(self.samples)  # return the total number of samples
+        return len(self.samples)
 
     def __getitem__(self, idx):
         # load from the cache first (when preloaded and the cache entry is valid)
@@ -94,7 +94,7 @@ class BaseSegmentationDataset(Dataset, ABC):
             img_pil = img_pil.copy()  # copy, so later edits cannot reach the cache
             msk_pil = msk_pil.copy()
         else:
-            img_pil, msk_pil = self._load_pair(idx)  # reload the image and mask
+            img_pil, msk_pil = self._load_pair(idx)
             img_pil = img_pil.resize((self.img_size, self.img_size), Image.Resampling.LANCZOS)
             msk_pil = msk_pil.resize((self.img_size, self.img_size), Image.Resampling.NEAREST)
 
@@ -116,7 +116,7 @@ class BaseSegmentationDataset(Dataset, ABC):
         else:
             unique_values = np.unique(mask_np)
             if unique_values.max() > self.num_classes - 1:
-                logging.warning(f"Sample {idx} has labels out of range")  # warn when a label value exceeds the number of classes
+                logging.warning(f"Sample {idx} has labels out of range")
                 mask_np = np.clip(mask_np, 0, self.num_classes - 1).astype(np.int64)
             else:
                 mask_np = mask_np.astype(np.int64)
@@ -134,7 +134,7 @@ class BaseSegmentationDataset(Dataset, ABC):
                 bucket_raw = self.patterns @ img_np.reshape(-1)
             if self.bucket_noise_snr_db is not None:
                 # measurement-domain Gaussian noise (the additive measurement-noise term), calibrated on the signal standard deviation: sigma = std(ref)*10^(-SNR/20)
-                # NOTE: this CPU branch is not the path the shipped configs use. They all set
+                # this CPU branch is not the path the shipped configs use: they all set
                 # bucket_on_gpu=true, so training noise is injected by src/utils/bucket.py instead, and
                 # `bucket_noise_ref` is never assigned by any config or script — the reference below is
                 # therefore always the full bucket. Assign the attribute yourself to get the 'ac' behaviour.
@@ -156,17 +156,17 @@ class BaseSegmentationDataset(Dataset, ABC):
         # only validate the first 10 samples, so this stays cheap
         for i in range(min(10, len(self.samples))):
             try:
-                sample = self[i]  # read the sample
+                sample = self[i]
                 assert 'image' in sample
                 assert 'mask' in sample
                 if self.compute_bucket:
                     assert 'bucket' in sample
                     assert 'bucket_raw' in sample
             except Exception as e:
-                errors.append(f"Sample {i}: {e}")  # record the exception
+                errors.append(f"Sample {i}: {e}")
 
         if errors:
             for error in errors:
-                logging.error(error)  # emit the error log
+                logging.error(error)
             return False
         return True

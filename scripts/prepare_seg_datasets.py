@@ -223,8 +223,8 @@ class SegmentationDatasetPreparer:
         logging.info(f"Three-way split (group_by={group_by}): train {len(buckets['train'])} / "
                      f"val {len(buckets['val'])} / test {len(buckets['test'])}")
         return buckets['train'], buckets['val'], buckets['test']
-#############################################################################################################################################
-    # Main flow: prepare the requested dataset
+
+    # prepare the requested dataset
     def prepare_dataset(self, dataset_name: str, force: bool = False,
                         wbc_protocol: str = 'paper-legacy-v1') -> bool:
         if dataset_name not in self.dataset_configs:
@@ -576,13 +576,10 @@ class SegmentationDatasetPreparer:
         raw_dir = dataset_dir / 'raw'
         img_pat = config.get('image_pattern', '*.jpg')
         msk_pat = config.get('mask_pattern', '*.png')
-        # Top level first, recurse only if empty. Kaggle's carvana train.zip carries its own `train/` level inside (all 5089/5089
-        # members sit under it) and _auto_extract_raw keeps that structure as is ⇒ a non-recursive glob alone matches 0 images at
-        # the top level and then fails silently (this function used to exit 0; see main()). WBC/us_nerve already recurse, this is the exception.
-        # NOTE: rglob must not be unconditional: the top level of raw/ here also holds a hand-flattened copy, and the same tree hides
-        # Carvana's 100k **unlabeled test images** — recursing unconditionally hauls those in too (measured 5088 → 105,152),
-        # which both bogs down the pairing loop and reorders images ⇒ the grouped split changes ⇒ every existing checkpoint mismatches.
-        # Two exclusive paths: images up top take the old route (bit-identical here), an empty top level recurses (the stranger's case).
+        # Search the top level first and recurse only if it is empty. Kaggle's carvana train.zip has its own `train/` level inside
+        # and _auto_extract_raw keeps that layout, so a top-level glob alone can match 0 images.
+        # The recursion is conditional because the same tree can also hold Carvana's ~100k unlabeled test images (5088 -> 105,152
+        # matches), which would slow the pairing loop and reorder the images, changing the grouped split.
         images = sorted(raw_dir.glob(img_pat))
         if not images:
             images = sorted(raw_dir.rglob(img_pat))
@@ -644,8 +641,7 @@ def main():
     else:
         ok = preparer.prepare_dataset(
             args.dataset, args.force, wbc_protocol=args.wbc_protocol)  # prepare the requested dataset
-    # Respect the return value: main() used to throw it away, so "No paired data found" printed a single error line and then
-    # exited with code 0, handing anyone following the README an empty dataset and a "success". Failure has to be loud.
+    # exit non-zero when preparation fails (e.g. no paired data found)
     if not ok:
         raise SystemExit(1)
 

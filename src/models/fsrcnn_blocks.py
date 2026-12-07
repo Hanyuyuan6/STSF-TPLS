@@ -40,21 +40,21 @@ class FSRCNNBlock(nn.Module):
         self.in_channels = in_channels
         self.out_channels = out_channels
 
-        # 1. feature extraction layer: 5x5 convolution to d channels, keeping the spatial size, followed by BatchNorm and PReLU
+        # feature extraction layer: 5x5 convolution to d channels, keeping the spatial size, followed by BatchNorm and PReLU
         self.feature_extraction = nn.Sequential(
             nn.Conv2d(in_channels, d, kernel_size=5, padding=2, bias=False),
             nn.BatchNorm2d(d),
             nn.PReLU()
         )
 
-        # 2. shrinking layer: 1x1 convolution down to s channels to cut the compute, followed by BatchNorm and PReLU
+        # shrinking layer: 1x1 convolution down to s channels to cut the compute, followed by BatchNorm and PReLU
         self.shrinking = nn.Sequential(
             nn.Conv2d(d, s, kernel_size=1, bias=False),
             nn.BatchNorm2d(s),
             nn.PReLU()
         )
 
-        # 3. non-linear mapping layers: m 3x3 convolution blocks, each a convolution, BatchNorm and PReLU
+        # non-linear mapping layers: m 3x3 convolution blocks, each a convolution, BatchNorm and PReLU
         mapping_layers = []
         for i in range(m):
             mapping_layers.extend([
@@ -78,14 +78,14 @@ class FSRCNNBlock(nn.Module):
 
         self.mapping = nn.Sequential(*mapping_layers)
 
-        # 4. expanding layer: 1x1 convolution restoring the channels back to d, followed by BatchNorm and PReLU
+        # expanding layer: 1x1 convolution restoring the channels back to d, followed by BatchNorm and PReLU
         self.expanding = nn.Sequential(
             nn.Conv2d(s, d, kernel_size=1, bias=False),
             nn.BatchNorm2d(d),
             nn.PReLU()
         )
 
-        # 5. deconvolution layer: if upscale_factor>1 a transposed convolution does the upsampling; otherwise a plain convolution keeps the size
+        # deconvolution layer: if upscale_factor>1 a transposed convolution does the upsampling; otherwise a plain convolution keeps the size
         if upscale_factor > 1:
             self.deconvolution = nn.ConvTranspose2d(
                 d, out_channels,
@@ -145,12 +145,12 @@ class FSRCNNBlock(nn.Module):
             f"input channel mismatch: expected {self.in_channels}, got {x.size(1)}"
 
         # run the five FSRCNN stages in order
-        x = self.feature_extraction(x)  # feature extraction
-        x = self.shrinking(x)           # channel shrinking
-        x = self.mapping(x)             # non-linear mapping
-        x = self.expanding(x)           # channel expanding
-        x = self.deconvolution(x)       # deconvolution / upsampling
-        x = self.final_bn(x)            # batch normalization
-        x = self.final_act(x)           # ReLU activation
+        x = self.feature_extraction(x)
+        x = self.shrinking(x)
+        x = self.mapping(x)
+        x = self.expanding(x)
+        x = self.deconvolution(x)
+        x = self.final_bn(x)
+        x = self.final_act(x)
 
         return x

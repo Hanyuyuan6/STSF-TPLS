@@ -1,16 +1,9 @@
-"""Bucket anchors — the forward physics + measurement-noise injection the released
-regime-reversal protocol rests on.
+"""Bucket anchors: the forward physics and measurement-noise injection behind the
+regime-reversal protocol (`src/utils/bucket.py`).
 
-Why this file exists: `src/utils/bucket.py` had **zero** test coverage (17 statements, 0
-executed — not even imported by the suite) while being the mechanism behind the central
-protocol.
-
-HOW THESE ARE WRITTEN (read before editing): every test drives `compute_bucket_gpu` and
-compares against an **independent** implementation written from the docstring's stated
-formula — never a copy of the source, never a re-derivation inside the assert. The first
-draft of this file did the latter and 3 of its 4 tests stayed GREEN under mutation of their
-own target (SNR exponent /20->/10; `ac` no longer excluding DC; eps guard deleted). Each
-test below is mutation-proven to go RED when its target breaks; keep it that way.
+Each test drives `compute_bucket_gpu` and compares it against an independent implementation
+of the formula stated in the bucket.py docstring, not a copy of the source and not a
+re-derivation inside the assert.
 
 Run:  pytest test/ -v          (CPU-only; the GPU parity test skips without CUDA)
 """
@@ -33,11 +26,11 @@ def _img(batch=2, seed=0):
 
 def _reference_bucket(image, phi, noise_snr_db=None, noise_ref='full', eps=1e-8, seed=None,
                       return_raw=False):
-    """Independent transcription of bucket.py's DOCSTRING (not of its code):
+    """Independent transcription of bucket.py's docstring (not of its code):
 
         bucket_raw  = Φ · vec(img)
         sigma       = std(ref) · 10^(-SNR/20)      ref = raw[:,1:] if 'ac' else raw
-        raw        += sigma · N(0,1)               # BEFORE normalisation
+        raw        += sigma · N(0,1)               # before normalisation
         bucket_norm = (raw - min) / (max - min + eps)     # per sample
 
     return_raw stops before the normalisation, so a caller can recover the noise that was
@@ -84,10 +77,10 @@ def test_normalisation_is_per_sample_minmax():
 @pytest.mark.parametrize('snr', [40, 30, 20, 10])
 @pytest.mark.parametrize('ref_mode', ['ac', 'full'])
 def test_noisy_bucket_matches_independent_reference(snr, ref_mode):
-    """The dial the reversal turns. Pins BOTH the 10^(-SNR/20) amplitude convention and the
-    'ac' -> exclude-row-0 semantics, by driving the real function under a fixed seed and
-    comparing to the docstring's formula. An exponent slip (/20 -> /10) or an `ac` that stops
-    dropping the DC row both change sigma -> this fails."""
+    """Noise level is the variable the reversal protocol sweeps. Pins both the 10^(-SNR/20)
+    amplitude convention and the 'ac' -> exclude-row-0 semantics by driving the real function
+    under a fixed seed and comparing to the docstring's formula. An exponent slip (/20 -> /10)
+    or an `ac` that keeps the DC row changes sigma and fails here."""
     phi = build_phi(IMG, M, 'cpu')
     x = _img(batch=8, seed=2)
     torch.manual_seed(SEED)
@@ -111,13 +104,12 @@ def test_ac_and_full_references_actually_differ():
 
 
 def test_realised_snr_equals_nominal():
-    """Calibration anchor: the noise the docstring's formula ACTUALLY draws realises the
-    nominal SNR — measured as (noisy_raw - clean_raw), never re-synthesised in the assert.
+    """Calibration anchor: the noise drawn by the docstring's formula realises the nominal
+    SNR, measured as (noisy_raw - clean_raw) rather than re-synthesised in the assert.
 
-    An earlier version of this test recomputed `sigma * randn` inline and compared that to
-    `nominal`; the signal std cancels algebraically, so it held for any implementation and
-    was worth nothing. Subtracting two raws is what makes it bite: mutate the exponent in
-    _reference_bucket (/20 -> /10) and the realised value doubles.
+    Recomputing `sigma * randn` inline would cancel the signal std and pass for any
+    implementation; subtracting two raws keeps the check sensitive to the exponent
+    (/20 -> /10 in _reference_bucket doubles the realised value).
     """
     phi = build_phi(IMG, M, 'cpu')
     x = _img(batch=64, seed=3)
@@ -131,7 +123,7 @@ def test_realised_snr_equals_nominal():
 
 
 def test_noise_is_injected_before_normalisation():
-    """Ordering IS the mechanism claim: noise enters the raw bucket, the min-max then
+    """The ordering is part of the mechanism: noise enters the raw bucket and the min-max then
     renormalises around it. If it were applied after, the output would no longer be an exact
     per-sample [0,1] min-max."""
     phi = build_phi(IMG, M, 'cpu')
@@ -154,9 +146,8 @@ def test_degenerate_input_hits_the_eps_guard():
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason='needs CUDA')
 def test_cpu_gpu_parity_at_the_documented_tolerance():
-    """bucket.py's module docstring states the CPU twin (base_dataset.py) is followed
-    'verbatim identical ... allclose<1e-4'. Nothing checked it. If the two paths drift,
-    every reported number moves silently."""
+    """bucket.py's module docstring states that the GPU path matches the CPU fp32 result
+    to allclose<1e-4; this checks that tolerance between the CPU and CUDA paths."""
     x = _img(batch=4, seed=11)
     cpu = compute_bucket_gpu(x, build_phi(IMG, M, 'cpu'))
     gpu = compute_bucket_gpu(x.cuda(), build_phi(IMG, M, 'cuda')).cpu()

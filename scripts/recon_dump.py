@@ -196,7 +196,7 @@ def main():
     parser.add_argument('--cs_l1_weight', type=float, default=0.01)
     parser.add_argument('--cs_rho', type=float, default=1.0)
     parser.add_argument('--cs_steps', type=int, default=100)
-    # noise-augmented TA dump: inject AC-ref Gaussian into the bucket BEFORE reconstruction
+    # noise-augmented TA dump: inject AC-ref Gaussian into the bucket before reconstruction
     # (sigma = std(raw[:,1:]) * 10^(-SNR/20)), matching the AC reference of evaluate.py /
     # ta_noise_eval. numpy std here is ddof=0 vs torch ddof=1 there: sigma differs by
     # sqrt(M/(M-1)) ~ 1.001, i.e. +0.0085 dB (see src/utils/bucket.py).

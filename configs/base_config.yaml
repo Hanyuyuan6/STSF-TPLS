@@ -1,14 +1,14 @@
-project: 'single_pixel_segmentation'  # INERT: no code reads this key; kept because the paper's checkpoints embed it
+project: 'single_pixel_segmentation'  # not read by any code; kept because the checkpoints embed it in their config
 
 data:
   dataset: 'carvana'                  # dataset name
-  train_dir: 'data/carvana/train'     # training data path (the loaders take its PARENT as the data root)
-  val_dir: 'data/carvana/val'         # INERT: the split is selected by mode='val', not by this path
+  train_dir: 'data/carvana/train'     # training data path (the loaders take its parent as the data root)
+  val_dir: 'data/carvana/val'         # not read: the split is selected by mode='val', not by this path
   img_size: 128                       # image size (width and height)
   bucket_size: 512                    # bucket-signal length (single-pixel sensing)
   classes: 1                         # number of classes (1 means binary)
-  preload: false                     # no preloading (preload buys only ~5% but adds ~60s startup; the bottleneck is augmentation, not loading)
-  num_workers: 8                     # 8 workers (do not oversubscribe 16 cores; measured 8 > 14, ~43s/epoch with GPU buckets)
+  preload: false                     # no preloading (augmentation, not loading, is the bottleneck)
+  num_workers: 8                     # data-loader worker processes
   bucket_on_gpu: true                # compute the bucket matrix product on the GPU (faster on carvana; the dataset then skips the CPU path).
                                      # Keep it true when using perm_seed or bucket_noise_snr_db below: only the GPU path honours them, and train.py refuses the unsafe combination.
   perm_seed: null                    # acquisition-order ablation: when not null, apply a fixed seeded permutation to the M rows of Phi (identical in training and evaluation)
@@ -75,7 +75,7 @@ training:
   experiment_name: 'default'       # experiment name (distinguishes save paths)
   gradient_clip: 1.0              # gradient-clipping threshold (guards against exploding gradients)
   early_stopping_patience: 15    # early-stopping patience (epochs without improvement before stopping)
-  save_interval: 100000          # keep only the best checkpoint (periodic snapshots would fill the data disk)
+  save_interval: 100000          # effectively no periodic snapshots; only the best checkpoint is kept
 
 logging:
   use_tensorboard: true          # enable TensorBoard logging
