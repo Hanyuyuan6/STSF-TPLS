@@ -1,4 +1,4 @@
-project: 'single_pixel_segmentation'  # INERT: no code reads this key; kept because the released checkpoints embed it
+project: 'single_pixel_segmentation'  # INERT: no code reads this key; kept because the paper's checkpoints embed it
 
 data:
   dataset: 'carvana'                  # dataset name

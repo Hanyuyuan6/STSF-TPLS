@@ -52,8 +52,8 @@ class GRUUNetPP(BaseSegmentationModel):
         # NOTE: INERT / legacy key, not a knob: no post-hoc residual gate is implemented and no code in this class reads the attribute;
         # flipping it builds a bit-identical network (measured: use_residual=False vs True → 36,843,495 params, identical state_dict key
         # hashes; as a control, flipping use_scse does change the param count → the probe is valid). 29 configs declare
-        # `use_residual: false`, the released rev_*_tpls among them — they match training exactly, so released checkpoints are unaffected;
-        # the key is still accepted because the config embedded in the released checkpoints carries it, so dropping it on the yaml side
+        # `use_residual: false`, the paper's rev_*_tpls among them — they match training exactly, so the paper's checkpoints are unaffected;
+        # the key is still accepted because the config embedded in the paper's checkpoints carries it, so dropping it on the yaml side
         # would make the two disagree. Accepting it explicitly (rather than letting **kwargs swallow it silently) is deliberate: a config
         # key quietly absorbed by **kwargs is how an architecture mismatch goes unnoticed until the numbers are already published.
         self.use_residual = bool(use_residual)                     # INERT: see above; no gate exists

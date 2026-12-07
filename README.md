@@ -11,10 +11,10 @@
 A bidirectional GRU encodes the ordered 1D measurement sequence, a content-adaptive cross-attention
 lift maps it directly onto a 2D task-feature grid, and a U-Net++ head decodes the mask. A separate
 learned reconstruction branch supplies scheduled TPLS supervision: its loss shapes the shared lifted
-representation during training. Released checkpoints retain this branch, and the current `forward`
+representation during training. Trained checkpoints retain this branch, and the current `forward`
 returns `aux_recon`; the segmentation logits never consume that reconstructed output, and the branch
 can be pruned for deployment. Official code for **"The Lift
-Spectrum: How Measurement-to-Space Adaptivity Shapes Robustness in Image-Free Single-Pixel Sensing"**
+Spectrum: How Measurement-to-Space Mapping Shapes Noise Robustness in Single-Pixel Sensing"**
 ([arXiv:2607.22077](https://arxiv.org/abs/2607.22077)).
 
 ## Quick start
@@ -74,7 +74,7 @@ python -m scripts.prepare_seg_datasets --dataset wbc --data_root data_rev \
 Carvana is split by vehicle ID (seeded, with a hard disjointness assertion) so the same car
 never appears in two splits.
 
-The released WBC checkpoints use the explicit **`paper-legacy-v1`** protocol. It
+The WBC results in the paper use the explicit **`paper-legacy-v1`** protocol. It
 reproduces the historical deterministic sample selection exactly: the 400 upstream pairs first
 receive the seeded nominal 280/60/60 assignment, then duplicate output basenames are resolved with
 the historical last-write-wins rule *before copying*, leaving the actual **231/58/60** train/val/test
@@ -83,27 +83,14 @@ kept source identity and image/mask SHA-256 and verifies cross-split disjointnes
 
 For new experiments only, `--wbc_protocol full-v2 --force` gives every raw pair a collision-safe
 name and keeps all 400 samples (280/60/60). `full-v2` is a different data protocol and is not linked
-to the public checkpoints. Changing an existing prepared WBC tree requires
+to the paper's results. Changing an existing prepared WBC tree requires
 `--force`; otherwise the preparer fails rather than mixing or guessing protocols.
 
-## Pretrained weights
-The ten released STSF+TPLS checkpoints (three datasets × three seeds, plus the optical-bench
-checkpoint) are on the Hugging Face Hub as inference-only exports — optimizer and
-scheduler state stripped, 147.6 MB each, loadable under `weights_only=True`:
-```bash
-pip install huggingface_hub          # provides the `hf` CLI; kept out of requirements.txt
-hf download hanyuyuan/STSF-TPLS-weights checkpoints/rev_carvana_tpls_s42/best.pth \
-    --revision 22a6e8ee71212ed4574b1a35a5c27e0681219dba --local-dir .
-python -m scripts.evaluate --ckpt_path checkpoints/rev_carvana_tpls_s42/best.pth --split test
-```
-[hanyuyuan/STSF-TPLS-weights](https://huggingface.co/hanyuyuan/STSF-TPLS-weights) lists every file with
-its exact byte count, Git LFS SHA-256 object ID, and legacy MD5.
-The download above uses a real immutable Hugging Face commit because no release tag exists.
-Training from scratch needs no download.
+## Trained models
+This repository does not distribute trained checkpoints. Every model in the paper is trained from
+scratch with the configurations below, and training needs no download beyond the datasets.
 
-Licensing splits across the three artifacts: source code here is MIT ([LICENSE](LICENSE)); the
-released weights are CC BY 4.0, declared on the Hugging Face model card, which is also the canonical
-description of the checkpoints' operating envelope; datasets keep source-specific terms
+Source code here is MIT ([LICENSE](LICENSE)); datasets keep source-specific terms
 ([THIRD_PARTY_DATA.md](THIRD_PARTY_DATA.md)).
 
 ## Running the experiments
@@ -146,8 +133,8 @@ python -m scripts.evaluate --ckpt_path checkpoints/rev_carvana_tpls_s42/best.pth
 
 ### Reconstruct-then-segment baselines (HSI / CS)
 Classical reconstruction (traditional ghost imaging or ADMM-L1 compressed sensing)
-followed by the per-dataset image-domain segmenter. The released weights cover the
-main model only, so train this baseline first (Train section above) to produce
+followed by the per-dataset image-domain segmenter. Train this baseline first (Train section
+above) to produce
 `checkpoints/rev_carvana_traditional_s42/best.pth`:
 ```bash
 python -m scripts.reconstruct_eval --config configs/experiments/rev_carvana_traditional.yaml \
@@ -318,8 +305,8 @@ If you use this code, please cite the preprint
 
 ```bibtex
 @article{han2026liftspectrum,
-  title         = {The Lift Spectrum: How Measurement-to-Space Adaptivity Shapes
-                   Robustness in Image-Free Single-Pixel Sensing},
+  title         = {The Lift Spectrum: How Measurement-to-Space Mapping Shapes
+                   Noise Robustness in Single-Pixel Sensing},
   author        = {Han, Yuyuan and Li, Jingwei and Zhang, Xiaoxia and Qiu, Long and Wang, Chong and
                    Hao, Wenxuan and Han, Jiangyu and Yao, Xinyu and He, Yuchen and
                    Chen, Hui and Liu, Jianbin and Zheng, Huaibin},
