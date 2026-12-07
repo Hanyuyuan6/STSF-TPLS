@@ -81,8 +81,8 @@ def main(args):
     # perm_seed (acquisition-order ablation) and bucket_noise_snr_db (training noise) are read from
     # the config by the trainer, i.e. on the GPU bucket path only -- the CPU dataset accepts both as
     # constructor arguments that nothing here passes. Running such a config with bucket_on_gpu=false
-    # would therefore train WITHOUT the permutation or the noise and report it as if it had them.
-    # Fail loudly instead of producing a silently mislabelled run.
+    # would therefore train without the permutation or the noise and report it as if it had them,
+    # so such a config is refused.
     if not bucket_on_gpu:
         ignored = [k for k in ('perm_seed', 'bucket_noise_snr_db') if cfg['data'].get(k) is not None]
         if ignored:

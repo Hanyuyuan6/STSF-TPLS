@@ -11,13 +11,11 @@ def canonical_gray_map(msk_array, num_classes):
     """WBC mask gray level -> class index: snap every pixel to the nearest canonical gray level.
 
     WBC masks encode the classes as fixed, evenly spaced gray levels (3 classes -> 0/128/255 = background/cytoplasm/nucleus). A few masks carry stray
-    annotation-noise gray levels; snapping to the nearest canonical level makes the class depend on **the gray value itself** rather than on the "rank"
-    of the levels that happen to occur in that image -- otherwise a noise value below 128 usurps the real cytoplasm/nucleus rank and mislabels the
-    foreground of the whole image (Dataset2/034 is exactly that case; rank-of-unique was the original form of this bug).
+    annotation-noise gray levels; snapping to the nearest canonical level makes the class depend on the gray value itself rather than on the rank
+    of the levels present in that image. With a rank-based mapping, a noise value below 128 takes the cytoplasm rank and mislabels the
+    foreground of the whole image (Dataset2/034 is such a mask).
 
-    This is a module-level function rather than inline code so that `test/test_anchors.py` can **import it and actually test it**:
-    that test used to re-implement the same logic inside its own body, so reverting the source to rank-of-unique still came out all green
-    (mutation-proven 2026-07-17). Do not inline it back.
+    Defined at module level so that `test/test_anchors.py` can import and test it directly.
 
     Args:
         msk_array: mask gray-level array (H, W), any integer dtype.

@@ -9,10 +9,10 @@ class BaseSegmentationModel(nn.Module, ABC):
       'logits': the segmentation prediction produced by the network, of shape (B, C, H, W);
       'aux_recon': the auxiliary reconstruction, of shape (B, 1, H, W), or None.
     """
-    input_type: str = 'bucket'  # default input type is 'bucket'
+    input_type: str = 'bucket'
 
     def __init__(self, img_size, num_classes):
-        super().__init__()  # call the initializer of the parent nn.Module
+        super().__init__()
         self.img_size = img_size  # store the input image size (width or height, assumed square)
         self.num_classes = num_classes  # segmentation classes, background included
 

@@ -1,7 +1,7 @@
-"""Anchor tests — known-answer and differential checks on the correctness primitives
-the reported metrics rest on, run in CI so a silent regression cannot pass unnoticed.
+"""Anchor tests: known-answer and differential checks on the correctness primitives
+the reported metrics rest on, run in CI.
 
-These pin the *correctness primitives* the reported metrics rest on:
+Covered:
   - foreground mIoU/mDice aggregation vs an independent confusion matrix (differential),
   - the exact known answers (perfect prediction → 1, WBC gray-map, Hadamard orthogonality),
   - the released per-architecture parameter counts (contract layer).
@@ -48,34 +48,32 @@ def test_wbc_canonical_gray_map():
     """WBC mask labels come from nearest-canonical gray levels. Clean 0/128/255 → 0/1/2;
     stray values below 128 snap to background, never displacing the real cytoplasm(128)/nucleus(255).
 
-    Imports the SHIPPED mapper — do not re-implement it here. A prior version defined its own
-    `wmap` in this body and therefore stayed green when specific_datasets.py was mutated back to
-    the known rank-of-unique bug (mutation-proven 2026-07-17). The assertions were always right;
-    only the wiring was missing.
+    Imports the mapper from specific_datasets.py rather than re-implementing it, so a change to
+    the source mapping fails here.
     """
     assert canonical_gray_map([0, 128, 255], 3).tolist() == [0, 1, 2]
     d = canonical_gray_map([0, 2, 7, 25, 128, 255], 3)   # Dataset2/034-style stray noise
     assert d[4] == 1 and d[5] == 2 and d[1:4].tolist() == [0, 0, 0]
-    # the bug this guards: rank-of-unique would map the 6 distinct values to 0..5
+    # a rank-of-unique mapping would send the 6 distinct values to 0..5
     assert d.tolist() != [0, 1, 2, 3, 4, 5]
 
 
 def test_hadamard_rows_orthogonal_exact():
     """The first-M natural-order Hadamard rows are ±1 and orthogonal, so the
-    Gram matrix is EXACTLY N_cols * I (integer, zero eps) — the sensing operator is well-posed."""
+    Gram matrix is exactly N_cols * I (integer, zero eps) — the sensing operator is well-posed."""
     N, M = 128 * 128, 512
     H = get_hadamard_matrix(N, M).astype(np.float64)
     assert np.abs(H @ H.T - N * np.eye(M)).max() == 0.0
 
 
 @pytest.mark.parametrize("cfg,claim,tol", [
-    ("rev_carvana_tpls", 36.8, 0.15),          # STSF (GRUUNetPP) — 36.8481M, the released main model
+    ("rev_carvana_tpls", 36.8, 0.15),          # STSF (GRUUNetPP) — 36.8481M, the main model
     ("rev_carvana_fcn", 30.2, 0.15),           # SPIFS (FCNUNetPP)
     ("rev_carvana_traditional", 29.4, 0.15),   # U-Net++ (BaselineUNetPP)
 ])
 def test_param_counts_match_release(cfg, claim, tol):
     """Each architecture instantiated from its shipped config must have the
-    released parameter count (contract layer, pins model capacity)."""
+    reported parameter count (contract layer, pins model capacity)."""
     import yaml
     import src.models as models
     p = os.path.join(os.path.dirname(__file__), "..", "configs", "experiments", cfg + ".yaml")

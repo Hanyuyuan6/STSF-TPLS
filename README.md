@@ -23,7 +23,7 @@ Runs end-to-end on a fresh clone: no dataset to download (torchvision fetches MN
 
 ```bash
 conda create -n sps python=3.11 && conda activate sps
-pip install -r requirements.txt       # reviewed exact direct pins; transitive resolution is not hash-locked
+pip install -r requirements.txt       # pinned; transitive resolution is not hash-locked
 
 python -m pytest test/ -q            # the GPU-parity test self-skips without CUDA
 python -m scripts.train    --config configs/experiments/rev_mnist_tpls.yaml --seed 42 --epochs 1
@@ -36,7 +36,7 @@ Every command in this README assumes **the repo root as the working directory** 
 `python -m scripts.<name>` form; running a script by path (`python scripts/evaluate.py`) fails with
 `ModuleNotFoundError: No module named 'src'`.
 
-`requirements.txt` pins every direct dependency in the current reviewed Python 3.11 environment
+`requirements.txt` pins every direct dependency in the current Python 3.11 environment
 (PyTorch 2.13.0); transitive packages are resolver-selected rather than locked by hashes. For provenance,
 the original paper evaluation used PyTorch 2.3.0+cu118 and training was cross-checked on 2.7.0+cu128.
 Those historical, known-vulnerable versions are recorded only to explain the reported artifacts:
@@ -268,7 +268,7 @@ tensorboard --logdir runs
   WBC's 3.13 % point is the base `rev_wbc_*` config itself. For carvana/mnist the `_m512` files are
   **deliberate aliases** of the base configs — identical except for `experiment_name` — so that the
   3.13 % point also exists under the `_m512` run name that `realtest_eval.py`, `merge_results.py` and
-  `analyze_reversal.py` recognise. They are not redundant copies; don't delete them.
+  `analyze_reversal.py` recognise.
 - **Scope.** This repo covers the segmentation experiments and emits no PSNR/SSIM. The reconstruction
   probe that selects the temporal encoder (PSNR/SSIM over eight encoder architectures) lives in a
   separate benchmark repository,
@@ -299,7 +299,7 @@ tensorboard --logdir runs
   `--allow_unsafe_pickle` is an explicit escape hatch for a trusted legacy checkpoint and can execute
   pickle payloads. `weights_only=True` is risk reduction, not a security sandbox on affected PyTorch
   versions. Treat all `.pth` and hardware `.mat` files as untrusted unless you verified their source;
-  use the current reviewed environment rather than the historical paper environment for new work.
+  use the current environment rather than the historical paper environment for new work.
 
 ## Citation
 If you use this code, please cite the preprint

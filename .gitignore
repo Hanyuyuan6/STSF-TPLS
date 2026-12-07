@@ -1,7 +1,4 @@
-# ==========================================================================
-# STSF-TPLS
 # Leading "/" anchors a pattern to the repo root; unanchored = any depth.
-# ==========================================================================
 
 # --- datasets (not distributed; see README "Data") ---
 /data/
@@ -31,7 +28,7 @@
 *.mat
 *.log
 
-# --- local snapshots & archives (never shipped) ---
+# --- local snapshots & archives ---
 /_bak_archive/
 /_ckpts_*/
 /_sweep_results_*/
@@ -41,9 +38,6 @@
 **/_vis_src/
 /_reverify_*/
 /_RELEASE_PREP_*.md
-# local private verification workspace — never shipped.
-# Keep this comment on its own line: `#` only opens a comment at column 1, so an inline
-# one becomes part of the pattern and the rule silently matches nothing.
 /_trust/
 /tmp/
 *.tgz
@@ -52,17 +46,15 @@
 *.bak_*
 *_DONE
 
-# --- non-deliverable working files ---
+# --- working files ---
 *.pptx
 
-# --- figures & docs: kept local, not shipped (code-only repo) ---
+# --- figures & docs ---
 /figures_out/
 /docs/
-
-# --- local private workspace (not part of the public release) ---
 /paper/
 
-# --- secrets & credentials (defense in depth; none should ever exist here) ---
+# --- secrets & credentials ---
 .env
 .env.*
 *.key

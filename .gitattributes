@@ -2,6 +2,6 @@
 # commit was made on. Keeps diffs and clones consistent across platforms.
 * text=auto
 
-# Shell scripts MUST stay LF even when checked out on Windows: a stray CR breaks
+# Shell scripts must stay LF even when checked out on Windows: a stray CR breaks
 # `bash run_all.sh` on Linux/CI with `\r: command not found`.
 *.sh text eol=lf

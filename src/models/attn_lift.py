@@ -36,9 +36,8 @@ class _CrossBlock(nn.Module):
 class AttnLift(nn.Module):
     """16×16 query grid ← cross-attention over the GRU's T temporal tokens. seq (B,T,gru_dim) -> (B,init_feat_ch,hw,hw)."""
 
-    # `seq_pool` is INERT here and is named explicitly rather than left to **kwargs so that a config
-    # setting it is visible in the signature: the other lifts pool the sequence down to a seed vector,
-    # while this one cross-attends over the whole token sequence and has nothing to pool.
+    # `seq_pool` is not read here: the other lifts pool the sequence down to a seed vector, while this one
+    # cross-attends over the whole token sequence. It is named so that a config setting it is visible in the signature.
     def __init__(self, gru_dim, init_feat_hw, init_feat_ch, seq_pool='meanlast',
                  dim=288, depth=4, heads=8, mlp_ratio=4.0, dropout=0.1, **kwargs):
         super().__init__()

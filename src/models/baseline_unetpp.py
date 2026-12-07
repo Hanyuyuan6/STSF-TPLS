@@ -19,11 +19,9 @@ class BaselineUNetPP(BaseSegmentationModel):
                  classes=1,
                  in_ch=1,
                  bilinear=True,
-                 # NOTE: use_se / use_cbam / use_aspp / droppath_prob are declared by every ta_* and
-                 # rev_*_traditional config but land in **kwargs here -- this model hardcodes them to
-                 # off below. They ARE live in GRUUNetPP / LiftUNetPP, which is what makes the name
-                 # collision a trap. Every shipped config sets them to the same values hardcoded here,
-                 # so no released run differs; changing them in a config would do nothing.
+                 # use_se / use_cbam / use_aspp / droppath_prob from the ta_* and rev_*_traditional configs
+                 # land in **kwargs; this model hardcodes them off below, the same values the configs set
+                 # (they are used in GRUUNetPP / LiftUNetPP).
                  **kwargs):  # ignore the remaining arguments
         super().__init__(img_size, classes)
 

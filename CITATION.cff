@@ -60,9 +60,6 @@ preferred-citation:
     - type: other
       value: "arXiv:2607.22077"
       description: arXiv preprint
-  # This status travels with the exported BibTeX (as its `note` field); the
-  # top-level `message` does not. Replace with the journal, volume, pages and
-  # DOI once the paper is published.
   notes: >-
     Preprint; not peer-reviewed. Verify the bibliographic details before
     citing.

@@ -62,9 +62,8 @@ def to_uint8_gray(array_01):
     return (arr * 255.0 + 0.5).astype(np.uint8)
 
 
-# ========== modified: added the vis_scale argument ==========
 def save_single_images(gt_imgs, rec_imgs, seg_gts, seg_preds, save_dir, prefix="", vis_scale=255.0):
-    """Save a handful of images and masks; kept compatible with the old interface"""
+    """Save a handful of images and masks."""
     os.makedirs(save_dir, exist_ok=True)
     num_samples = len(gt_imgs)
     for i in range(num_samples):
@@ -81,9 +80,6 @@ def save_single_images(gt_imgs, rec_imgs, seg_gts, seg_preds, save_dir, prefix="
     logging.info(f"Saved {num_samples} images to {save_dir}")
 
 
-# ========== end of modification ==========
-
-
 def ensure_dirs(root):
     """Make sure the directory structure for the results exists"""
     (root / 'image').mkdir(parents=True, exist_ok=True)
@@ -92,7 +88,6 @@ def ensure_dirs(root):
     (root / 'pred').mkdir(parents=True, exist_ok=True)
 
 
-# ========== modified: added the visualization scaling ==========
 def save_batch_all(image_bchw, recon_bchw, mask_bhw, pred_bhw, root_dir, start_idx, num_classes):
     """Save every source image, reconstruction, mask and prediction of one batch; handles binary and multi-class"""
     B = image_bchw.shape[0]
@@ -116,9 +111,6 @@ def save_batch_all(image_bchw, recon_bchw, mask_bhw, pred_bhw, root_dir, start_i
 
         p_u8 = (pred_bhw[i] * vis_scale).astype(np.uint8)
         Image.fromarray(p_u8, mode='L').save(root_dir / 'pred' / f'pred_{start_idx + i:06d}.png')
-
-
-# ========== end of modification ==========
 
 
 @torch.no_grad()
@@ -205,13 +197,12 @@ def main():
     vis_count = 0
     sample_count = 0
 
-    # ========== added: compute the visualization scaling factor ==========
+    # scale that maps class indices to [0, 255] for saved masks
     num_classes = cfg['data']['classes']
     if num_classes > 1:
         vis_scale = 255.0 / (num_classes - 1)
     else:
         vis_scale = 255.0
-    # ========== end of modification ==========
 
     pbar = tqdm(val_loader, desc=f'[{args.method.upper()}] reconstruction eval')
 
@@ -328,12 +319,10 @@ def main():
 
     if method_dir is not None:
         if not args.save_all and vis_count > 0:
-            # ========== modified: pass the vis_scale argument ==========
             save_single_images(
                 vis_gt_imgs, vis_rec_imgs, vis_gt_masks, vis_pred_masks,
                 method_dir, prefix=args.method.upper(), vis_scale=vis_scale
             )
-            # ========== end of modification ==========
 
             for i in range(min(vis_count, args.num_vis)):
                 fig, axes = plt.subplots(2, 3, figsize=(12, 8))
@@ -350,7 +339,6 @@ def main():
                 axes[0, 2].set_title(f'Error (MAE={error.mean():.3f})')
                 axes[0, 2].axis('off')
 
-                # ========== modified: matplotlib visualization scaling ==========
                 axes[1, 0].imshow(vis_gt_masks[i] * vis_scale / 255.0, cmap='gray', vmin=0, vmax=1)
                 axes[1, 0].set_title('GT Mask')
                 axes[1, 0].axis('off')
@@ -364,7 +352,6 @@ def main():
                     overlay[..., 0] = (vis_gt_masks[i] * vis_scale) / 255.0
                 if vis_pred_masks[i].max() > 0:
                     overlay[..., 1] = (vis_pred_masks[i] * vis_scale) / 255.0
-                # ========== end of modification ==========
 
                 axes[1, 2].imshow(overlay)
                 axes[1, 2].set_title('Overlay (R=GT, G=Pred)')
