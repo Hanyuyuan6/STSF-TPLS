@@ -301,6 +301,13 @@ tensorboard --logdir runs
   versions. Treat all `.pth` and hardware `.mat` files as untrusted unless you verified their source;
   use the current environment rather than the historical paper environment for new work.
 
+## Repository layout
+
+```
+src/        datasets/ · models/ (see the table above) · reconstruction/ (GI, CS) · losses/ · metrics/ · utils/ · trainer.py
+scripts/    entry points for python -m scripts.<name>: dataset preparation · train · evaluate · noise, reconstruction and real-capture evaluation · aggregation · latency · run_all.sh
+```
+
 ## Citation
 If you use this code, please cite the preprint
 [arXiv:2607.22077](https://arxiv.org/abs/2607.22077):
