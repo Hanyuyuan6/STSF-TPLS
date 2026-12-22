@@ -1,24 +1,23 @@
 # -*- coding: utf-8 -*-
-"""TA (fixed-physics lift) measurement-domain noise robustness — the reconstruct-then-segment arm
-of the regime-reversal analysis.
+"""Measurement-noise evaluation of the task-adapted (TA) reconstruct-then-segment arm.
 
-Noise model and calibration identical to `evaluate.py --noise_ref ac` (the image-free arm), so both
-families read measurements corrupted at the same SNR. The realizations are not shared: this arm uses
-batch_size=64 while the image-free arm uses the per-dataset cfg batch size, and on CUDA the Philox
-offset advances per kernel launch, so an equal --noise_seed still yields a different draw after the
-first batch. The comparison is matched-SNR, averaged over 3 noise seeds x 3 training seeds.
-  clean-trained ckpt -> add ac-referenced SNR noise to bucket_raw -> reconstruct (tradgi / admm-l1)
-  -> 8-bit roundtrip (mirrors the PNG the segmenter was trained on) -> BaselineUNetPP -> metrics json.
-  sigma = std(raw[:, 1:]) * 10^(-SNR/20)     # row 0 = DC is excluded: that is the "ac" reference
+Same noise model and calibration as `evaluate.py --noise_ref ac`:
+  sigma = std(raw[:, 1:]) * 10^(-SNR/20)     # row 0 (DC) excluded
+The draws differ from evaluate.py even at equal --noise_seed, because the batch sizes differ; the
+comparison is at matched SNR, averaged over 3 noise seeds x 3 training seeds.
+
+  clean-trained ckpt -> noisy bucket_raw -> reconstruction (tradgi / admm-l1) -> 8-bit roundtrip, as in
+  the training PNGs -> BaselineUNetPP -> metrics json
 
 Config via env vars (defaults reproduce the paper grid):
   SEEDS="42 43 44"  DATASETS="carvana mnist wbc"  METHODS="hsi cs"  SNRS="40 30 20 10"  NSEEDS="1 2 3"
-Output: results/ta_noise/ta_{ds}_{method}_s{seed}_snr{snr}_ns{ns}_test.json  (idempotent; skips done)
-Gracefully skips (logs MISS) when a ckpt is absent.
+Output: results/ta_noise/ta_{ds}_{method}_s{seed}_snr{snr}_ns{ns}_test.json. Existing files are skipped,
+and so are missing checkpoints (logged as MISS).
 
 Example (one cell):  SEEDS=42 DATASETS=mnist METHODS=hsi SNRS=20 NSEEDS=1 python -m scripts.ta_noise_eval
-Noise-augmented TA probes (ckpts ta_mnist_hsi_naug{20,mix}_s42) take the same HSI path:
-  SEEDS=42 DATASETS=mnist METHODS="hsi hsi_naug20 hsi_naugmix" SNRS="40 30 20 15 10" python -m scripts.ta_noise_eval"""
+Noise-augmented TA models (ckpts ta_mnist_hsi_naug{20,mix}_s42):
+  SEEDS=42 DATASETS=mnist METHODS="hsi hsi_naug20 hsi_naugmix" SNRS="40 30 20 15 10" python -m scripts.ta_noise_eval
+"""
 import json, os, sys, torch
 sys.path.insert(0, os.getcwd())
 from torch.utils.data import DataLoader
@@ -40,7 +39,7 @@ OUTDIR = os.environ.get('OUTDIR', 'results/ta_noise')
 os.makedirs(OUTDIR, exist_ok=True)
 H_gpu = None
 
-def adjoint_recon(noisy_raw):  # gi.py verbatim semantics
+def adjoint_recon(noisy_raw):  # as in src/reconstruction/gi.py
     global H_gpu
     if H_gpu is None:
         H_gpu = torch.from_numpy(get_hadamard_matrix(N, M).astype(np.float32)).to(DEV)
@@ -93,8 +92,7 @@ def run(ds, method, seed):
             print('->', out, round(met['miou_fg'] * 100, 2), flush=True)
 
 if __name__ == '__main__':
-    # Guard required: the DataLoader below uses num_workers>0, and on a spawn platform (Windows/macOS)
-    # an unguarded module-level driver re-imports this file in every worker and recurses.
+    # DataLoader workers re-import this file under spawn (Windows/macOS), so the driver needs the guard.
     for seed in SEEDS:
         for ds in DATASETS:
             for method in METHODS:

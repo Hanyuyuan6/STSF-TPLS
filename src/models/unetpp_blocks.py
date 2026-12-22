@@ -12,8 +12,8 @@ class DropPath(nn.Module):
         if self.drop_prob == 0.0 or not self.training:
             return x
         keep = 1.0 - self.drop_prob
-        shape = (x.shape[0],) + (1,) * (x.ndim - 1)  # mask shape: same as the batch dimension, 1 everywhere else
-        mask = x.new_empty(shape).bernoulli_(keep) / keep  # Bernoulli mask, rescaled to preserve the expectation
+        shape = (x.shape[0],) + (1,) * (x.ndim - 1)  # one value per sample
+        mask = x.new_empty(shape).bernoulli_(keep) / keep  # rescaled to keep the expectation
         return x * mask
 
 
@@ -26,7 +26,7 @@ class SEBlock(nn.Module):
             nn.Conv2d(ch, squeezed, 1),
             nn.ReLU(inplace=True),
             nn.Conv2d(squeezed, ch, 1),
-            nn.Sigmoid()  # normalized to [0,1] to serve as weights
+            nn.Sigmoid()
         )
 
     def forward(self, x):
@@ -77,7 +77,7 @@ class ResBlock(nn.Module):
         super().__init__()
         self.conv1 = ConvBNAct(in_ch, out_ch, 3, 1, 1)
         self.conv2 = ConvBNAct(out_ch, out_ch, 3, 1, 1)
-        self.proj = nn.Conv2d(in_ch, out_ch, 1, bias=False) if in_ch != out_ch else nn.Identity()  # input projection (to match the channels)
+        self.proj = nn.Conv2d(in_ch, out_ch, 1, bias=False) if in_ch != out_ch else nn.Identity()  # match the channels
         self.se = SEBlock(out_ch) if se else nn.Identity()
         self.cbam = CBAMBlock(out_ch) if cbam else nn.Identity()
         self.dp = DropPath(dropp)
@@ -136,7 +136,7 @@ class Up(nn.Module):
         diffX = x_skip.size(3) - x_up.size(3)
         if diffY != 0 or diffX != 0:
             x_up = F.pad(x_up, [diffX // 2, diffX - diffX // 2,
-                                diffY // 2, diffY - diffY // 2])  # pad so that the sizes match
+                                diffY // 2, diffY - diffY // 2])  # pad to the same size
         x = torch.cat([x_skip, x_up], dim=1)
         x = self.fuse(x)
         return self.block(x)
@@ -154,7 +154,7 @@ class UNetPP(nn.Module):
 
         self.pool = nn.MaxPool2d(2)
 
-        # 5 residual blocks in the encoder, doubling the channels layer by layer
+        # encoder: 5 residual blocks, channels doubled at each
         self.conv00 = ResBlock(in_ch, b, se=se, cbam=cb, dropp=dp)
         self.conv10 = ResBlock(b, b * 2, se=se, cbam=cb, dropp=dp)
         self.conv20 = ResBlock(b * 2, b * 4, se=se, cbam=cb, dropp=dp)
@@ -163,7 +163,7 @@ class UNetPP(nn.Module):
 
         self.aspp = ASPP(b * 16, b * 16) if use_aspp else nn.Identity()
 
-        # multi-stage upsampling modules in the decoder, fusing skip connections from several levels
+        # decoder, fusing skips from several levels
         self.up01 = Up(b * 2, b, b, bilinear, se, cb, dp)
         self.up11 = Up(b * 4, b * 2, b * 2, bilinear, se, cb, dp)
         self.up21 = Up(b * 8, b * 4, b * 4, bilinear, se, cb, dp)
@@ -188,7 +188,7 @@ class UNetPP(nn.Module):
         x40 = self.conv40(self.pool(x30))
         x40 = self.aspp(x40)
 
-        # decoder stage, the dense skip-connection structure of UNet++
+        # dense skip connections
         x31 = self.up31(x40, x30)
         x21 = self.up21(x30, x20)
         x11 = self.up11(x20, x10)
@@ -245,22 +245,22 @@ class ConvNeXtLiteBlock(nn.Module):
     def __init__(self, ch, drop_path=0.0, layer_scale_init_value=1e-6):
         super().__init__()
         self.dw = nn.Conv2d(ch, ch, kernel_size=7, padding=3, groups=ch)
-        self.norm = nn.LayerNorm(ch, eps=1e-6)  # LayerNorm, applied over the channel dimension
+        self.norm = nn.LayerNorm(ch, eps=1e-6)
         self.pw1 = nn.Linear(ch, 4 * ch)
         self.act = nn.GELU()
         self.pw2 = nn.Linear(4 * ch, ch)
-        self.gamma = nn.Parameter(layer_scale_init_value * torch.ones(ch)) if layer_scale_init_value > 0 else None  # layer-scale parameter
+        self.gamma = nn.Parameter(layer_scale_init_value * torch.ones(ch)) if layer_scale_init_value > 0 else None  # layer scale
         self.dp = DropPath(drop_path)
 
     def forward(self, x):
         shortcut = x
         x = self.dw(x)
-        x = x.permute(0, 2, 3, 1)  # NHWC layout, as required by LayerNorm
+        x = x.permute(0, 2, 3, 1)  # NHWC, as LayerNorm expects
         x = self.norm(x)
         x = self.pw2(self.act(self.pw1(x)))
         if self.gamma is not None:
             x = self.gamma * x
-        x = x.permute(0, 3, 1, 2)  # back to the NCHW layout
+        x = x.permute(0, 3, 1, 2)  # back to NCHW
         x = shortcut + self.dp(x)
         return x
 

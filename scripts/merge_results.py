@@ -67,7 +67,7 @@ def clean_eval_row(data, source):
     experiment = source_stem if re.search(r'_s\d+', source_stem) else declared
     experiment = experiment or source_stem
 
-    # ``run_all.sh`` appends a safe RUN_ID after the seed. Keep that suffix in
+    # ``run_all.sh`` appends a RUN_ID after the seed. Keep that suffix in
     # the experiment id (so separate runs do not deduplicate), while parsing
     # the dataset/model/seed from the stable prefix.
     seeded_run = r'(?:_s\d+(?:_[A-Za-z0-9][A-Za-z0-9._-]*)?)?'

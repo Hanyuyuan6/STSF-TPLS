@@ -1,10 +1,10 @@
 # Task-adapted recon-then-seg: an image-only U-Net++ trained from scratch on CS (ADMM-L1) reconstructions.
 # Data produced by scripts/recon_dump.py --dataset carvana --method cs;
-# Training hyperparameters are aligned exactly with rev_carvana_traditional.yaml / rev_carvana_fcn_m256.yaml.
+# Training hyperparameters match rev_carvana_traditional.yaml / rev_carvana_fcn_m256.yaml.
 base: '../base_config.yaml'
 
 data:
-  require_reconstruction_manifest: true  # fail closed if the reconstruction inventory is missing/tampered
+  require_reconstruction_manifest: true  # check the PNGs against the dump's hash manifest
   dataset: 'custom'                       # FolderSegDataset: reads <root>/<split>/{images,masks}
   train_dir: 'data_recon/cs_carvana/train'
   val_dir: 'data_recon/cs_carvana/val'

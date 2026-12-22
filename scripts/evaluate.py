@@ -46,9 +46,8 @@ def main():
     cfg = ckpt['config']
     bucket_on_gpu = bool(cfg['data'].get('bucket_on_gpu', False))
 
-    # perm_seed reaches Phi only on the GPU bucket path (see the build_phi call below); the CPU
-    # dataset would be constructed without it and hand back unpermuted buckets while the checkpoint
-    # was trained on permuted ones. Same guard as train.py -- refuse rather than mis-evaluate.
+    # perm_seed reaches Phi only on the GPU bucket path; the CPU dataset would return unpermuted
+    # buckets to a model trained on permuted ones, so refuse (same check in train.py).
     if not bucket_on_gpu and cfg['data'].get('perm_seed') is not None:
         raise SystemExit(
             f"checkpoint config sets perm_seed={cfg['data'].get('perm_seed')} but bucket_on_gpu=false. "
@@ -111,13 +110,8 @@ def main():
     else:
         vis_scale = 255.0
 
-    # noise is injected only on the bucket_on_gpu branch below; on the other two branches
-    # --noise_snr_db would be ignored while the output JSON still records the requested
-    # snr/ref/seed (see the metrics dump). The CPU-bucket branch is unreachable (every shipped
-    # config inherits bucket_on_gpu=true); the image-input branch is reachable, so this
-    # combination is a hard error rather than a clean result labelled as noisy.
-    # For image-domain arms (BaselineUNetPP: ta_* / rev_*_traditional) the noise must be
-    # injected upstream at the measurement — use scripts/ta_noise_eval.py.
+    # Noise is added only on the bucket_on_gpu branch below. For image-input models (BaselineUNetPP:
+    # ta_* / rev_*_traditional) it has to enter before reconstruction: use scripts/ta_noise_eval.py.
     if args.noise_snr_db is not None and not (input_type == 'bucket' and bucket_on_gpu):
         raise SystemExit(
             f"--noise_snr_db={args.noise_snr_db} cannot be honoured here: this checkpoint has "
@@ -127,10 +121,7 @@ def main():
             f"For reconstruct-then-segment arms use: python -m scripts.ta_noise_eval"
         )
 
-    # 'ac' noise excludes DC via raw[:,1:], which assumes DC sits at row 0. A seeded row
-    # permutation (perm_seed) moves DC off row 0, so 'ac' would then exclude a random AC
-    # coefficient and keep DC, mis-scaling sigma. No shipped config combines the two (perm123
-    # sets no eval noise).
+    # 'ac' noise leaves out raw[:, 0] as DC; a row permutation (perm_seed) moves DC elsewhere.
     if (args.noise_snr_db is not None and args.noise_ref == 'ac'
             and cfg['data'].get('perm_seed') is not None):
         raise SystemExit(
@@ -182,14 +173,14 @@ def main():
                 if num_classes == 1:
                     pred_u8 = (p[i] * 255).astype(np.uint8)
                 else:
-                    pred_u8 = (p[i] * vis_scale).astype(np.uint8)  # scale into the visualization range
+                    pred_u8 = (p[i] * vis_scale).astype(np.uint8)
 
                 Image.fromarray(pred_u8, mode='L').save(save_dir / 'pred' / f'pred_{idx + i:06d}.png')
 
                 if num_classes == 1:
                     mask_u8 = (m[i] * 255).astype(np.uint8)
                 else:
-                    mask_u8 = (m[i] * vis_scale).astype(np.uint8)  # scale into the visualization range
+                    mask_u8 = (m[i] * vis_scale).astype(np.uint8)
 
                 Image.fromarray(mask_u8, mode='L').save(save_dir / 'mask' / f'mask_{idx + i:06d}.png')
 

@@ -11,34 +11,34 @@ from scipy.io import loadmat
 import src.models as models
 from src.utils.checkpoint import load_checkpoint
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")  # set the logging format and level
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 
 
 def _safe_minmax_norm(x: np.ndarray) -> np.ndarray:
-    """Safely normalize a 1-D array to [0,1], taking care of NaNs and infinities"""
-    x = np.asarray(x, dtype=np.float32).squeeze()  # cast to float32 and drop the redundant dimensions
-    x = np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0)  # replace NaNs and infinities with 0
+    """Normalize a 1-D array to [0,1]; NaN and inf become 0."""
+    x = np.asarray(x, dtype=np.float32).squeeze()
+    x = np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0)
     if x.ndim != 1:
-        raise ValueError(f"Expected a 1-D bucket vector, got shape {x.shape}")  # make sure it is a 1-D array
-    xmin, xmax = float(x.min()), float(x.max())  # compute the minimum and the maximum
-    denom = max(xmax - xmin, 1e-8)  # guard against division by zero, the smallest denominator being 1e-8
-    return (x - xmin) / denom  # normalize into the [0,1] range
+        raise ValueError(f"Expected a 1-D bucket vector, got shape {x.shape}")
+    xmin, xmax = float(x.min()), float(x.max())
+    denom = max(xmax - xmin, 1e-8)
+    return (x - xmin) / denom
 
 
 def load_bucket(path: str, M: int, mat_key: str | None = None) -> np.ndarray:
+    """Read a bucket signal from a .npy/.txt/.mat file as a normalized 1-D vector of length M.
+
+    A .mat file with several suitable vectors needs mat_key, so that an all-positive bucket is not
+    taken for a differential one.
     """
-    Read a bucket signal from a .npy/.txt/.mat file and return a normalized 1-D vector of length M.
-    For .mat files, pass mat_key when more than one suitable vector exists. Ambiguity
-    fails closed so an all-positive bucket cannot be mistaken for a differential one.
-    """
-    ext = os.path.splitext(path)[-1].lower()  # get the file extension
+    ext = os.path.splitext(path)[-1].lower()
 
     if ext == '.npy':
-        b = np.load(path)  # read the npy file
+        b = np.load(path)
     elif ext == '.txt':
-        b = np.loadtxt(path)  # read the txt file
+        b = np.loadtxt(path)
     elif ext == '.mat':
-        mat = loadmat(path)  # read the mat file
+        mat = loadmat(path)
         candidates = {}
         for key, value in mat.items():
             if key.startswith('__'):
@@ -68,15 +68,15 @@ def load_bucket(path: str, M: int, mat_key: str | None = None) -> np.ndarray:
     else:
         raise ValueError("Only .npy/.txt/.mat files are supported")
 
-    b = np.asarray(b).squeeze()  # convert to an array and drop the redundant dimensions
+    b = np.asarray(b).squeeze()
     if b.ndim != 1:
         raise ValueError(f"The bucket signal that was read is not 1-D, shape={b.shape}")
     if b.shape[0] < M:
         raise ValueError(f"Bucket signal too short: {b.shape[0]} < expected {M}")
     if b.shape[0] > M:
-        b = b[:M]  # cut off the surplus
+        b = b[:M]
 
-    b = _safe_minmax_norm(b)  # normalize
+    b = _safe_minmax_norm(b)
     return b
 
 
@@ -92,47 +92,47 @@ def main():
                         help='allow weights_only=False only for a checkpoint you independently trust')
     args = parser.parse_args()
 
-    save_path = Path(args.save_path)  # resolve the save path
-    save_path.parent.mkdir(parents=True, exist_ok=True)  # make sure the save directory exists
+    save_path = Path(args.save_path)
+    save_path.parent.mkdir(parents=True, exist_ok=True)
 
-    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')  # pick the device
+    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
     ckpt = load_checkpoint(
         args.ckpt_path, map_location=device, allow_unsafe_pickle=args.allow_unsafe_pickle)
-    cfg = ckpt['config']  # read the config
-    Model = getattr(models, cfg['model']['name'])  # look the model class up dynamically
-    model = Model(**cfg['model']['params']).to(device)  # instantiate the model and move it to the device
-    model.load_state_dict(ckpt['model_state_dict'])  # load the model parameters
-    model.eval()  # switch to evaluation mode
+    cfg = ckpt['config']
+    Model = getattr(models, cfg['model']['name'])
+    model = Model(**cfg['model']['params']).to(device)
+    model.load_state_dict(ckpt['model_state_dict'])
+    model.eval()
 
     if getattr(model, 'input_type', 'bucket') != 'bucket':
         raise RuntimeError("This script only supports bucket-type models; use the matching script for non-bucket models.")
 
-    M = int(cfg['data']['bucket_size'])  # length of the bucket signal
-    num_classes = int(cfg['data']['classes'])  # number of classes
+    M = int(cfg['data']['bucket_size'])
+    num_classes = int(cfg['data']['classes'])
 
-    b = load_bucket(args.bucket_path, M, mat_key=args.mat_key)  # read and normalize the bucket signal, shape (M,)
-    x = torch.from_numpy(b).float().unsqueeze(0).to(device)  # to a tensor, shape (1, M)
+    b = load_bucket(args.bucket_path, M, mat_key=args.mat_key)
+    x = torch.from_numpy(b).float().unsqueeze(0).to(device)
 
-    with torch.no_grad():  # turn off gradient computation to save memory
-        out = model(x)  # forward pass
+    with torch.no_grad():
+        out = model(x)
         if isinstance(out, dict) and 'logits' in out:
-            logits = out['logits']  # take the logits
+            logits = out['logits']
         else:
-            logits = out  # fall back for models that return the logits directly
+            logits = out  # the model returns the logits directly
 
         if num_classes == 1:
-            thr = args.threshold if args.threshold is not None else float(cfg['inference']['threshold'])  # get the threshold
-            pred = (torch.sigmoid(logits) > thr).long().squeeze(1).cpu().numpy()  # binary thresholding, shape (B,H,W)
-            pred_img = (pred[0] * 255).astype(np.uint8)  # to a uint8 grayscale image
+            thr = args.threshold if args.threshold is not None else float(cfg['inference']['threshold'])
+            pred = (torch.sigmoid(logits) > thr).long().squeeze(1).cpu().numpy()
+            pred_img = (pred[0] * 255).astype(np.uint8)
         else:
-            pred = torch.argmax(logits, dim=1).cpu().numpy()  # multi-class, take the most probable class, shape (B,H,W)
-            scale = 255 // max(1, num_classes - 1)  # map the class indices onto 0-255 gray levels
-            pred_img = (pred[0].astype(np.uint8) * scale)  # to a uint8 grayscale image
+            pred = torch.argmax(logits, dim=1).cpu().numpy()
+            scale = 255 // max(1, num_classes - 1)  # spread the class indices over 0-255
+            pred_img = (pred[0].astype(np.uint8) * scale)
 
-    Image.fromarray(pred_img).save(save_path)  # save the predicted image
-    logging.info(f"Result saved to: {save_path}")  # log the save path
+    Image.fromarray(pred_img).save(save_path)
+    logging.info(f"Result saved to: {save_path}")
 
 
 if __name__ == '__main__':
-    main()  # run the main function
+    main()

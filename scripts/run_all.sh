@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Released clean-experiment orchestrator. This is not the complete paper pipeline:
-# TA, noise, sampling-rate, and mechanism sweeps have separate documented commands.
+# Runs the noise-free experiments. The task-adapted, noise, sampling-rate and mechanism
+# experiments have their own commands, see README.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export CUBLAS_WORKSPACE_CONFIG=:4096:8

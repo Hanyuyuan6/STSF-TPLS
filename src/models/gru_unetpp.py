@@ -43,68 +43,60 @@ class GRUUNetPP(BaseSegmentationModel):
                  **kwargs):
         super().__init__(img_size, classes)
 
-        self.bucket_size = int(bucket_size)                        # bucket size (total sequence length)
-        self.img_size = int(img_size)                              # target image size (height equals width)
-        self.classes = int(classes)                                # number of classes
-        self.init_feat_hw = int(init_feat_hw)                      # height/width of the initial feature map
-        self.init_feat_ch = int(init_feat_ch)                      # number of initial feature channels
-        self.use_multi_scale = bool(use_multi_scale)               # whether to use the multi-scale enhancement module
-        # use_residual is not read in this class (no residual gate is implemented; True and False build the same 36,843,495-param
-        # network). It is accepted explicitly, not via **kwargs, because the configs and the configs stored in checkpoints carry it.
-        self.use_residual = bool(use_residual)                     # not read; see above
-        self.use_aux = bool(use_aux_recon_head)                    # whether to use the auxiliary reconstruction head
-        self.ms_blocks = int(ms_blocks)                            # number of multi-scale blocks
-        self.use_se = bool(use_se)                                 # whether to use the SE attention module
-        self.use_cbam = bool(use_cbam)                             # whether to use the CBAM attention module
-        self.use_eca = bool(use_eca)                               # whether to use the ECA attention module
-        self.use_scse = bool(use_scse)                             # whether to use the SCSE attention module
-        self.dp_prob = float(dp_prob)                              # DropPath probability
-        self.upsample_target_ratio = float(upsample_target_ratio) # upsampling ratio
-        self.upsample_target_size = int(upsample_target_size) if upsample_target_size is not None else None  # upsampling target size
-        # seq_pool and seed_ch configure the seed-then-conv lifts used in LiftUNetPP. AttnLift consumes the full
-        # token sequence and builds its own query grid, so neither is read in this class.
-        self.seq_pool = str(seq_pool)                              # not read here; used in LiftUNetPP
-        self.seed_ch = int(seed_ch)                                # not read here; used in LiftUNetPP
+        self.bucket_size = int(bucket_size)
+        self.img_size = int(img_size)
+        self.classes = int(classes)
+        self.init_feat_hw = int(init_feat_hw)
+        self.init_feat_ch = int(init_feat_ch)
+        self.use_multi_scale = bool(use_multi_scale)
+        # use_residual, seq_pool and seed_ch are not used by this class; they are accepted because the configs
+        # and stored checkpoints carry them (seq_pool and seed_ch belong to the lifts in LiftUNetPP).
+        self.use_residual = bool(use_residual)
+        self.use_aux = bool(use_aux_recon_head)
+        self.ms_blocks = int(ms_blocks)
+        self.use_se = bool(use_se)
+        self.use_cbam = bool(use_cbam)
+        self.use_eca = bool(use_eca)
+        self.use_scse = bool(use_scse)
+        self.dp_prob = float(dp_prob)
+        self.upsample_target_ratio = float(upsample_target_ratio)
+        self.upsample_target_size = int(upsample_target_size) if upsample_target_size is not None else None
+        self.seq_pool = str(seq_pool)
+        self.seed_ch = int(seed_ch)
 
-        self.seq_len = self._compute_seq_len(self.bucket_size)    # compute the sequence length (number of GRU time steps)
-        self.input_size = self.bucket_size // self.seq_len        # input feature length per time step
-        feat_dim = self.init_feat_ch * self.init_feat_hw * self.init_feat_hw  # feature dimension after flattening
+        self.seq_len = self._compute_seq_len(self.bucket_size)  # GRU time steps
+        self.input_size = self.bucket_size // self.seq_len  # input length per step
+        feat_dim = self.init_feat_ch * self.init_feat_hw * self.init_feat_hw
 
-        # input projection layer, mapping the input of each time step to the hidden dimension
         self.input_proj = nn.Sequential(
-            nn.Linear(self.input_size, hidden_size),    # linear transform
-            nn.LayerNorm(hidden_size),                   # normalization
-            nn.GELU(),                                  # activation
-            nn.Dropout(dropout)                         # dropout to prevent overfitting
+            nn.Linear(self.input_size, hidden_size),
+            nn.LayerNorm(hidden_size),
+            nn.GELU(),
+            nn.Dropout(dropout)
         )
 
-        # bidirectional GRU encoder
         self.gru = nn.GRU(
             input_size=hidden_size,
             hidden_size=hidden_size,
             num_layers=num_layers,
             batch_first=True,
             dropout=dropout if num_layers > 1 else 0.0,
-            bidirectional=True  # bidirectional GRU
+            bidirectional=True
         )
-        gru_out_dim = hidden_size * 2  # output dimension of the bidirectional GRU
+        gru_out_dim = hidden_size * 2
 
-        # 1D->2D lift: cross-attention (16x16 query grid ← the GRU's T temporal tokens), replacing the
-        # original meanlast + Linear + FSRCNN. It was chosen on the strength of the lift ablation;
-        # the original FSRCNN lift is kept in LiftUNetPP(lift='gru') for ablation / baseline reproduction.
+        # cross-attention lift; the original FSRCNN lift is LiftUNetPP(lift='gru')
         self.lift = AttnLift(
             gru_out_dim, self.init_feat_hw, self.init_feat_ch,
             dim=attn_dim, depth=attn_depth, heads=attn_heads, dropout=dropout,
         )
 
-        # multi-scale enhancement module, a stack of ConvNeXtLiteBlocks
         ms_modules = []
         if self.use_multi_scale:
             for _ in range(self.ms_blocks):
                 ms_modules.append(ConvNeXtLiteBlock(self.init_feat_ch, drop_path=self.dp_prob))
         self.ms_enhance = nn.Sequential(*ms_modules) if self.use_multi_scale else nn.Identity()
 
-        # attention stack, supporting any combination of SE, CBAM, ECA and SCSE
         attn_modules = []
         if self.use_se:
             attn_modules.append(SEBlock(self.init_feat_ch))
@@ -116,22 +108,20 @@ class GRUUNetPP(BaseSegmentationModel):
             attn_modules.append(ResidualSCSE(self.init_feat_ch, drop_prob=self.dp_prob))
         self.attn_stack = nn.Sequential(*attn_modules) if len(attn_modules) > 0 else nn.Identity()
 
-        # build the adaptive upsampling module, doubling the feature-map size in a loop until the target size is reached
         self.adaptive_upsample = self._build_adaptive_upsample()
 
-        # optional auxiliary reconstruction head, used to assist training
+        # auxiliary reconstruction head; the logits do not use its output
         if self.use_aux:
             self.aux_head = nn.Sequential(
-                nn.Conv2d(self.init_feat_ch, self.init_feat_ch // 2, 3, 1, 1),  # convolution reducing the channels
-                nn.BatchNorm2d(self.init_feat_ch // 2),                         # normalization
-                nn.ReLU(inplace=True),                                          # activation
-                nn.Conv2d(self.init_feat_ch // 2, 1, 1),                        # output 1 channel
-                nn.Sigmoid()                                                   # Sigmoid normalizing to [0,1]
+                nn.Conv2d(self.init_feat_ch, self.init_feat_ch // 2, 3, 1, 1),
+                nn.BatchNorm2d(self.init_feat_ch // 2),
+                nn.ReLU(inplace=True),
+                nn.Conv2d(self.init_feat_ch // 2, 1, 1),
+                nn.Sigmoid()
             )
         else:
             self.aux_head = None
 
-        # U-Net++ backbone segmentation head
         self.head = UNetPP(
             in_ch=self.init_feat_ch,
             base=64,
@@ -143,11 +133,11 @@ class GRUUNetPP(BaseSegmentationModel):
             droppath_prob=0.0
         )
 
-        self._init_weights()  # weight initialization
+        self._init_weights()
 
-    # the methods below and the ms_enhance/attn/aux/UNet++ tail are duplicated in src/models/lift_unetpp.py, so that for the
-    # same config and seed LiftUNetPP(lift='attn') matches this model in parameter count and outputs (capacity-matched lift ablation).
-    # compute the GRU sequence length, preferring the fixed common values, so bucket_size divides evenly and the sequence length stays sensible
+    # The methods below and the tail are duplicated in lift_unetpp.py, so that LiftUNetPP(lift='attn') has the
+    # same parameter count and outputs as this model for the same config and seed.
+    # Sequence length: prefer common values that divide bucket_size.
     def _compute_seq_len(self, bucket_size: int) -> int:
         preferred = [64, 32, 16, 8]
         for s in preferred:
@@ -158,7 +148,6 @@ class GRUUNetPP(BaseSegmentationModel):
                 return s
         return 1
 
-    # build the adaptive upsampling module, enlarging the feature map to the target size step by step with transposed convolutions
     def _build_adaptive_upsample(self):
         modules = []
         current = self.init_feat_hw
@@ -169,56 +158,54 @@ class GRUUNetPP(BaseSegmentationModel):
             target = max(target, self.init_feat_hw)
         while current < target:
             modules.extend([
-                nn.ConvTranspose2d(self.init_feat_ch, self.init_feat_ch, 4, 2, 1),  # 2x upsampling convolution kernel
-                nn.BatchNorm2d(self.init_feat_ch),                                  # normalization
-                nn.ReLU(inplace=True)                                               # activation
+                nn.ConvTranspose2d(self.init_feat_ch, self.init_feat_ch, 4, 2, 1),
+                nn.BatchNorm2d(self.init_feat_ch),
+                nn.ReLU(inplace=True)
             ])
             current *= 2
         return nn.Sequential(*modules) if modules else nn.Identity()
 
-    # weight initialization, using a different scheme per layer type
     def _init_weights(self):
         for m in self.modules():
             if isinstance(m, nn.Linear):
-                nn.init.xavier_uniform_(m.weight)           # Xavier uniform initialization of the linear weights
+                nn.init.xavier_uniform_(m.weight)
                 if m.bias is not None:
-                    nn.init.constant_(m.bias, 0)            # biases initialized to 0
+                    nn.init.constant_(m.bias, 0)
             elif isinstance(m, (nn.Conv2d, nn.ConvTranspose2d)):
-                nn.init.kaiming_normal_(m.weight, mode='fan_out', nonlinearity='relu')  # Kaiming normal initialization of the convolution layers
+                nn.init.kaiming_normal_(m.weight, mode='fan_out', nonlinearity='relu')
                 if m.bias is not None:
                     nn.init.constant_(m.bias, 0)
             elif isinstance(m, nn.GRU):
                 for p in m.parameters():
                     if p.ndim >= 2:
-                        nn.init.orthogonal_(p)               # orthogonal initialization of the GRU weights
+                        nn.init.orthogonal_(p)
                     else:
-                        nn.init.normal_(p, std=0.01)        # normal initialization of the biases
+                        nn.init.normal_(p, std=0.01)
 
-    # forward pass: takes the bucket sequence, returns the segmentation logits and the auxiliary reconstruction (if enabled)
     def forward(self, bucket):
-        B = bucket.size(0)                              # batch size
+        B = bucket.size(0)
 
-        x = bucket.view(B, self.seq_len, self.input_size)  # reshape to (B, sequence length, input length per step)
-        x = self.input_proj(x)                            # input projection to the hidden dimension
-        x, _ = self.gru(x)                                # GRU encoding, output (B, sequence length, 2*hidden_size)
+        x = bucket.view(B, self.seq_len, self.input_size)  # (B, T, step)
+        x = self.input_proj(x)
+        x, _ = self.gru(x)  # (B, T, 2*hidden_size)
 
-        # 1D->2D lift: cross-attention (a 16x16 query grid ← the GRU's T temporal tokens) -> (B, init_feat_ch, hw, hw)
+        # (B, init_feat_ch, hw, hw)
         feat = self.lift(x)
 
         if self.use_multi_scale:
-            feat = self.ms_enhance(feat)                     # processed by the multi-scale enhancement module
-        feat = self.attn_stack(feat)                         # processed by the attention stack
+            feat = self.ms_enhance(feat)
+        feat = self.attn_stack(feat)
 
-        feat = self.adaptive_upsample(feat)                  # adaptive upsampling to the target size
+        feat = self.adaptive_upsample(feat)
 
         aux = None
         if self.aux_head is not None:
-            aux_feat = F.interpolate(feat, size=(self.img_size, self.img_size), mode='bilinear', align_corners=False)  # bilinear interpolation back to the original image size
-            aux = self.aux_head(aux_feat)                     # output of the auxiliary head
+            aux_feat = F.interpolate(feat, size=(self.img_size, self.img_size), mode='bilinear', align_corners=False)
+            aux = self.aux_head(aux_feat)
 
-        logits = self.head(feat)                              # output of the U-Net++ backbone segmentation head
+        logits = self.head(feat)
 
         if logits.size(-1) != self.img_size:
-            logits = F.interpolate(logits, size=(self.img_size, self.img_size), mode='bilinear', align_corners=False)  # make sure the output size matches
+            logits = F.interpolate(logits, size=(self.img_size, self.img_size), mode='bilinear', align_corners=False)
 
-        return {'logits': logits, 'aux_recon': aux}           # return the segmentation result and the auxiliary reconstruction (may be None)
+        return {'logits': logits, 'aux_recon': aux}

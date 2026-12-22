@@ -1,4 +1,4 @@
-"""Recompute the released measurement-to-reconstruction noise-amplification diagnostic."""
+"""Recompute the measurement-to-reconstruction noise amplification."""
 
 import argparse
 import platform

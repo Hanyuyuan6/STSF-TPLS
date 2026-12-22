@@ -1,7 +1,6 @@
 name: tests
 
-# CPU-only anchor suite for the correctness primitives behind reported numbers.
-# The one CUDA parity test self-skips when no GPU is available.
+# CPU test suite; the CUDA test is skipped without a GPU.
 on:
   push:
     branches: [main]

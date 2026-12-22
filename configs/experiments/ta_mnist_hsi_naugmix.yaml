@@ -2,11 +2,11 @@
 # Data produced by scripts/recon_dump.py --dataset mnist --method hsi;
 # Note: after the dump the data already follows the standard images/masks layout, so it is read with 'custom' (FolderSegDataset)
 # (the original 'mnist' dataset class is the torchvision generated one and never reads a directory).
-# Training hyperparameters are aligned exactly with rev_mnist_traditional.yaml.
+# Training hyperparameters match rev_mnist_traditional.yaml.
 base: '../base_config.yaml'
 
 data:
-  require_reconstruction_manifest: true  # fail closed if the reconstruction inventory is missing/tampered
+  require_reconstruction_manifest: true  # check the PNGs against the dump's hash manifest
   dataset: 'custom'
   train_dir: 'data_recon_naugmix/hsi_mnist/train'
   val_dir: 'data_recon_naugmix/hsi_mnist/val'

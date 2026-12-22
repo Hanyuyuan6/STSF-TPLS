@@ -1,4 +1,4 @@
-"""Fail-closed inventory validation for reconstruction-backed datasets."""
+"""Check reconstruction-based datasets against their hash manifest."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ def sha256_file(path: str | Path) -> str:
 
 
 def build_reconstruction_inventory(split_dir: str | Path) -> list[dict[str, str]]:
-    """Hash an exact, flat ``images/*.png`` + ``masks/*.png`` pair inventory."""
+    """Hash every ``images/*.png`` and ``masks/*.png`` pair."""
     split = Path(split_dir)
     by_kind: dict[str, dict[str, Path]] = {}
     for kind in ("images", "masks"):
@@ -67,7 +67,7 @@ def inventory_sha256(inventory: list[dict[str, str]]) -> str:
 def validate_reconstruction_manifest(
     split_dir: str | Path, *, expected_signature: str | None = None
 ) -> dict:
-    """Require a complete manifest whose hashes exactly match every PNG pair."""
+    """Raise unless the manifest is complete and its hashes match the files."""
     split = Path(split_dir)
     meta_path = split / "_dump_meta.json"
     try:

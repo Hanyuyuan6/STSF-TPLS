@@ -1,4 +1,4 @@
-"""Aggregate per-step TPLS gradient diagnostics without pooling repeat sizes."""
+"""Aggregate the per-step TPLS gradient diagnostics; every repeat has equal weight."""
 
 import argparse
 import sys

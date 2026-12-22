@@ -14,15 +14,7 @@ from .fsrcnn_blocks import FSRCNNBlock
 
 
 class FCNUNetPP(BaseSegmentationModel):
-    """
-    Single-pixel imaging semantic segmentation network (paper-architecture version)
-
-    Network structure:
-    1. Encoder: encodes the bucket signal into 2D features
-    2. FSRCNN: feature extraction and enhancement
-    3. Auxiliary reconstruction head: intermediate supervision signal
-    4. UNet++: the segmentation network
-    """
+    """Encoder (bucket to 2-D features), FSRCNN, auxiliary reconstruction head and UNet++."""
 
     input_type = 'bucket'
 
@@ -41,8 +33,7 @@ class FCNUNetPP(BaseSegmentationModel):
                  droppath_prob=0.0,
                  use_aux_recon_head=False,
                  # use_se / use_cbam / use_aspp from the rev_*_fcn configs land in **kwargs; this model
-                 # hardcodes them off below, the same values the configs set (they are used in
-                 # GRUUNetPP / LiftUNetPP).
+                 # keeps them off, as the configs do.
                  **kwargs):
         super().__init__(img_size, classes)
 
@@ -94,7 +85,7 @@ class FCNUNetPP(BaseSegmentationModel):
             dropout_rate=droppath_prob
         )
 
-        # auxiliary reconstruction head (after FSRCNN, before UNet++)
+        # auxiliary reconstruction head, between FSRCNN and UNet++
         if self.use_aux:
             self.aux_head = nn.Sequential(
                 nn.Conv2d(unetpp_in_ch, unetpp_in_ch // 2, 3, 1, 1),
@@ -106,7 +97,7 @@ class FCNUNetPP(BaseSegmentationModel):
         else:
             self.aux_head = None
 
-        # UNet++ segmentation network without the SE/CBAM/ASPP modules
+        # plain UNet++
         self.segmentation = UNetPP(
             in_ch=unetpp_in_ch,
             base=unetpp_base,
@@ -134,17 +125,13 @@ class FCNUNetPP(BaseSegmentationModel):
     def forward(self, bucket):
         B = bucket.size(0)
 
-        # encode
         feat = self.encoder(bucket)
         feat = feat.view(B, self.init_feat_ch, self.init_feat_hw, self.init_feat_hw)
 
-        # spatial upsampling
         feat = self.spatial_upsample(feat)
 
-        # FSRCNN feature extraction
         feat = self.feature_extraction(feat)
 
-        # auxiliary reconstruction output (intermediate supervision)
         aux = None
         if self.aux_head is not None:
             aux = self.aux_head(feat)
@@ -152,7 +139,6 @@ class FCNUNetPP(BaseSegmentationModel):
                 aux = F.interpolate(aux, size=(self.img_size, self.img_size),
                                   mode='bilinear', align_corners=False)
 
-        # UNet++ segmentation
         logits = self.segmentation(feat)
         if logits.size(-1) != self.img_size:
             logits = F.interpolate(logits, size=(self.img_size, self.img_size),

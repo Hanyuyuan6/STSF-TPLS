@@ -7,25 +7,19 @@ import numpy as np
 import torch
 from PIL import Image
 
-# In-project helpers/functions (make sure your project paths are set up correctly)
-from src.utils.config_parser import load_config          # parse the YAML/JSON config
-from src.utils.ghost_patterns import get_hadamard_matrix # build/fetch the Hadamard pattern matrix
-from src.reconstruction import trad_gi_recon, admm_l1_recon  # implementations of the two reconstruction methods
+from src.utils.config_parser import load_config
+from src.utils.ghost_patterns import get_hadamard_matrix
+from src.reconstruction import trad_gi_recon, admm_l1_recon
 
-# SciPy is only needed when a .mat file has to be read
+# SciPy is only needed for .mat files
 try:
     import scipy.io as sio
 except Exception:
-    # scipy is missing from the environment, so sio stays None; a clear error is raised if the user reads a .mat
     sio = None
 
 
 def to_uint8_gray(array_01: np.ndarray) -> np.ndarray:
-    """
-    Convert a float grayscale image in the [0,1] range to an 8-bit image (uint8).
-    - first clip to [0,1]
-    - then map linearly to [0,255] and round
-    """
+    """Clip a [0,1] float image and convert it to uint8."""
     arr = np.clip(array_01, 0.0, 1.0)
     return (arr * 255.0 + 0.5).astype(np.uint8)
 
@@ -37,7 +31,7 @@ def _usable_bucket_shape(value):
 
 
 def _select_keyed_array(data, requested_key, format_name):
-    """Select one usable named array, failing closed on ambiguous archives."""
+    """Pick the usable named array, by key if given; raise if the choice is ambiguous."""
     visible = {key: value for key, value in data.items() if not key.startswith('__')}
     shapes = ', '.join(f"{key}:{np.asarray(value).shape}" for key, value in visible.items())
     if requested_key is not None:
@@ -61,19 +55,10 @@ def _select_keyed_array(data, requested_key, format_name):
 
 
 def load_buckets(path, mat_key=None) -> np.ndarray:
-    """
-    Load an experimental bucket-signal file. Several formats are accepted, and all of them end up as a 2-D [B, M] array:
-    - B: number of samples (batch size), which is B=1 in most cases
-    - M: number of measurements (measurement entries), e.g. M=N=H*W at full sampling
+    """Load a bucket-signal file as a float32 [B, M] array (B samples, usually 1; M measurements).
 
-    Supported formats:
-    - .npy: an array written by np.save
-    - .npz: an archive written by np.savez; one usable array is auto-selected, otherwise pass mat_key
-    - .txt/.csv: text/comma-separated, read with numpy.loadtxt
-    - .mat: a MATLAB file; one usable variable is auto-selected, otherwise pass mat_key
-
-    Returns:
-    - arr: np.ndarray of shape [B, M], dtype float32
+    .npy and .txt/.csv files are read directly. In .npz and .mat files the single usable array is
+    picked automatically; pass mat_key when there are several.
     """
     p = Path(path)
     if not p.exists():
@@ -81,50 +66,40 @@ def load_buckets(path, mat_key=None) -> np.ndarray:
 
     suf = p.suffix.lower()
     if suf == ".npy":
-        # read the numpy binary directly
         arr = np.load(p)
     elif suf == ".npz":
         with np.load(p) as data:
             arr = np.array(_select_keyed_array(data, mat_key, 'NPZ file'))
     elif suf in [".txt", ".csv"]:
-        # text read; CSV is comma-separated, TXT lets numpy infer the delimiter
+        # CSV is comma-separated; for TXT numpy infers the delimiter
         arr = np.loadtxt(p, dtype=float, delimiter=',' if suf == '.csv' else None)
     elif suf == ".mat":
-        # read the MATLAB file
         if sio is None:
-            # scipy is not installed, so .mat files cannot be read
             raise ImportError("scipy is required to read .mat files: run pip install scipy first")
         data = sio.loadmat(p)
         arr = _select_keyed_array(data, mat_key, 'MAT file')
-        # fold MATLAB's possible column/row-vector shapes into a numpy array and drop the length-1 dimensions
+        # drop MATLAB's singleton dimensions
         arr = np.array(arr)
         if arr.ndim > 2:
-            # for cases such as [M,1,1], squeeze first
             arr = np.squeeze(arr)
     else:
         raise ValueError(f"Unsupported bucket file extension: {suf}")
 
-    # unify the dtype
     arr = np.array(arr, dtype=np.float32)
 
-    # unify the shape to [B, M]
     if arr.ndim == 1:
-        # a 1-D vector for a single sample -> add an axis to act as the batch
+        # single sample
         arr = arr[None, :]  # [1, M]
     elif arr.ndim == 2:
-        # two possibilities:
-        # 1) already [B, M], nothing to do
-        # 2) [M, 1] or [1, M], which can be squeezed and then re-checked
+        # either [B, M] already, or [M, 1] / [1, M]
         if 1 in arr.shape:
             arr = np.squeeze(arr)
             if arr.ndim == 1:
                 arr = arr[None, :]
             elif arr.ndim != 2:
-                # the shape is malformed after squeezing
                 raise ValueError(f"Cannot make sense of the bucket array shape: {arr.shape}")
-        # otherwise it is taken to be [B, M] already
     elif arr.ndim == 3:
-        # for cases such as [B, 1, M] or [B, M, 1], squeeze down to [B, M]
+        # [B, 1, M] or [B, M, 1]
         if 1 in arr.shape:
             arr = np.squeeze(arr)
             if arr.ndim == 1:
@@ -132,13 +107,11 @@ def load_buckets(path, mat_key=None) -> np.ndarray:
             elif arr.ndim != 2:
                 raise ValueError(f"Cannot make sense of the bucket array shape: {arr.shape}")
         else:
-            # other 3-D shapes are not supported for now
             raise ValueError(f"Unsupported bucket array shape: {arr.shape}")
     else:
-        # more than 3 or fewer than 1 dimensions is outside the supported range
         raise ValueError(f"Unsupported number of bucket array dimensions: {arr.ndim}")
 
-    # no transpose is applied here: if your data is [M, B], transpose it yourself or save it as [B, M] in the first place
+    # not transposed here: save [M, B] data as [B, M]
 
     return arr  # [B, M]
 
@@ -171,24 +144,21 @@ def main():
     img_size = args.img_size if args.img_size is not None else cfg['data']['img_size']
     N = img_size * img_size
 
-    # read the bucket signal
     buckets_raw = load_buckets(args.bucket_file, mat_key=args.mat_key)  # [B, M]
     B, M = buckets_raw.shape
     logging.info(f"Bucket signal read: B={B}, M={M}, target pixels N={N}, sampling rate SR={M/N:.2%}")
 
-    # method and patterns
     if args.method == 'tradgi':
         if M > N:
-            # oversampled: cannot be used by tradgi as is (a Hadamard basis holds at most N orthogonal patterns)
+            # a Hadamard basis holds at most N orthogonal patterns
             raise ValueError(f"tradgi does not support oversampling: M(={M}) > N(={N}). Use admm-l1, or select the first N measurements beforehand.")
         patterns = get_hadamard_matrix(N, M)
         logging.info(f"tradgi: using the acquired Hadamard rectangle ({M}, {N}) directly.")
 
     else:
-        # admm-l1 handles any M <= N (M>N runs too but is usually pointless); build the (M, N) pattern matrix as before
+        # admm-l1 takes any M <= N
         patterns = get_hadamard_matrix(N, M)
 
-    # reconstruction
     save_dir = Path(args.save_dir)
     save_dir.mkdir(parents=True, exist_ok=True)
 
@@ -200,7 +170,6 @@ def main():
             l1_weight=args.reg_weight, rho=args.rho, steps=args.steps, device=device
         )
 
-    # unify to [B, H, W]
     if recon.ndim == 4:
         recon = recon[:, 0, :, :]
     elif recon.ndim == 3:
@@ -208,11 +177,9 @@ def main():
     else:
         raise ValueError(f"Unexpected number of dimensions in the reconstruction: {recon.shape}")
 
-    # post-processing and saving
     for i in range(B):
         img = recon[i].astype(np.float32)  # [H, W]
 
-        # optional rotation/transpose
         if args.rot90 % 4 != 0:
             img = np.rot90(img, k=args.rot90 % 4)
         if args.transpose:
@@ -220,14 +187,12 @@ def main():
 
         img_to_save = img.copy()
 
-        # optional percentile clipping
         if args.clip_percentile is not None and 0 < args.clip_percentile < 50:
             low = np.percentile(img_to_save, args.clip_percentile)
             high = np.percentile(img_to_save, 100 - args.clip_percentile)
             if high > low:
                 img_to_save = np.clip(img_to_save, low, high)
 
-        # linear normalization to [0,1]
         mn, mx = float(img_to_save.min()), float(img_to_save.max())
         if mx > mn:
             img_01 = (img_to_save - mn) / (mx - mn)

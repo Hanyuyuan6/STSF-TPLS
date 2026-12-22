@@ -1,8 +1,6 @@
 # -*- coding: utf-8 -*-
 """Export TensorBoard scalar events to one tidy CSV (run,tag,step,value).
 
-Produces the training-curve CSV directly from the .tfevents files it reads.
-
 Usage (repo root):
     python -m scripts.export_tb_scalars \
         --logdir runs --runs rev_carvana_no_aux_s42 rev_carvana_fixed_s42 rev_carvana_tpls_s42 \
@@ -22,9 +20,8 @@ from tensorboard.backend.event_processing.event_accumulator import EventAccumula
 
 
 def export_run(run_dir: Path, alias: str, writer: csv.writer) -> int:
-    # EventAccumulator concatenates every event file in the directory, and re-running a config
-    # under the same experiment_name adds another one, so (tag, step) pairs repeat in the CSV.
-    # Warn when that happens.
+    # Re-running a config under the same experiment_name adds another event file, so (tag, step)
+    # pairs can repeat in the CSV; warn when they do.
     events = sorted(run_dir.glob("events.out.tfevents.*"))
     if len(events) > 1:
         print(f"WARNING: {run_dir} holds {len(events)} .tfevents files (the same experiment_name "

@@ -1,4 +1,4 @@
-"""Run the released five-repeat, shortened MNIST TPLS gradient-diagnostic protocol."""
+"""Run the TPLS gradient diagnostics on the shortened MNIST schedule, five repeats."""
 
 import argparse
 import hashlib

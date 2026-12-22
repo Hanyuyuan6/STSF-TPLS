@@ -1,13 +1,11 @@
-"""AttnLift — cross-attention 1D→2D lift, used as the lift of the STSF main model.
+"""Cross-attention lift from the 1-D token sequence to a 2-D feature map, used by STSF.
 
-Takes the temporal token sequence seq (B, T, gru_dim) coming out of the GRU; a 16×16 grid of learnable queries
-cross-attends over those T tokens, so each spatial position aggregates the temporal information it needs, giving (B, init_feat_ch, hw, hw).
+A 16x16 grid of learnable queries attends to the T tokens of the GRU output (B, T, gru_dim), so every
+position collects the temporal information it needs. Output: (B, init_feat_ch, hw, hw).
 
-Chosen over the other lifts on the strength of the lift ablation; the alternatives are all
-implemented in LiftUNetPP, so the comparison can be re-run from this repo.
-Shared by GRUUNetPP (the main line) and LiftUNetPP (the ablation framework).
-Lineage: Perceiver / DETR style query-set cross-attention, the counterpart of the attention-based SPI reconstruction line
-(Dual-Scale Transformer SPI, Hybrid-Attention CS).
+Shared by GRUUNetPP and LiftUNetPP; the other lifts of the ablation are in lift_unetpp.py.
+Related: query cross-attention in Perceiver and DETR; attention-based SPI reconstruction
+(Dual-Scale Transformer, Hybrid-Attention CS).
 """
 
 import torch
@@ -15,7 +13,7 @@ import torch.nn as nn
 
 
 class _CrossBlock(nn.Module):
-    """A single cross-attention block: query q attends to key/value kv (= GRU tokens) via MHA + residual + MLP (pre-norm)."""
+    """Pre-norm cross-attention block: the queries q attend to the GRU tokens kv, followed by an MLP."""
 
     def __init__(self, dim, heads, mlp_ratio=4.0, dropout=0.1):
         super().__init__()
@@ -34,10 +32,9 @@ class _CrossBlock(nn.Module):
 
 
 class AttnLift(nn.Module):
-    """16×16 query grid ← cross-attention over the GRU's T temporal tokens. seq (B,T,gru_dim) -> (B,init_feat_ch,hw,hw)."""
+    """16x16 query grid attending to the T GRU tokens: (B, T, gru_dim) -> (B, init_feat_ch, hw, hw)."""
 
-    # `seq_pool` is not read here: the other lifts pool the sequence down to a seed vector, while this one
-    # cross-attends over the whole token sequence. It is named so that a config setting it is visible in the signature.
+    # `seq_pool` is accepted because the configs carry it; this lift reads the whole sequence.
     def __init__(self, gru_dim, init_feat_hw, init_feat_ch, seq_pool='meanlast',
                  dim=288, depth=4, heads=8, mlp_ratio=4.0, dropout=0.1, **kwargs):
         super().__init__()
@@ -46,7 +43,7 @@ class AttnLift(nn.Module):
         self.dim = int(dim)
         self.kv_proj = nn.Linear(gru_dim, dim)
         self.query = nn.Parameter(torch.randn(1, self.hw * self.hw, dim) * 0.02)
-        self.tok_pos = nn.Parameter(torch.randn(1, 256, dim) * 0.02)   # temporal positional embedding (up to 256 steps)
+        self.tok_pos = nn.Parameter(torch.randn(1, 256, dim) * 0.02)  # temporal positional embedding, up to 256 steps
         self.blocks = nn.ModuleList([_CrossBlock(dim, heads, mlp_ratio, dropout) for _ in range(depth)])
         self.norm = nn.LayerNorm(dim)
         self.proj = nn.Conv2d(dim, init_feat_ch, 1)

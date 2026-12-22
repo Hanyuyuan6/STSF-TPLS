@@ -1,11 +1,11 @@
 # Task-adapted recon-then-seg: an image-only U-Net++ trained from scratch on CS (ADMM-L1) reconstructions (WBC, 3 classes).
 # Data produced by scripts/recon_dump.py --dataset wbc --method cs;
 # Uses dataset 'wbc': the mask's 0/128/255 grey levels snap back to 0/1/2; the reconstructions are greyscale PNGs, so the CLAHE branch never fires.
-# Training hyperparameters are aligned exactly with rev_wbc_traditional.yaml.
+# Training hyperparameters match rev_wbc_traditional.yaml.
 base: '../base_config.yaml'
 
 data:
-  require_reconstruction_manifest: true  # fail closed if the reconstruction inventory is missing/tampered
+  require_reconstruction_manifest: true  # check the PNGs against the dump's hash manifest
   dataset: 'wbc'
   train_dir: 'data_recon_m64/cs_wbc/train'
   val_dir: 'data_recon_m64/cs_wbc/val'

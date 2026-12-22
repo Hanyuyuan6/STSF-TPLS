@@ -1,7 +1,6 @@
 """Measure single-sequence inference latency of a trained STSF checkpoint.
 
-Reports batch-1 latency (warmup + CUDA-synchronized timing) so the reported latency
-is reproducible.
+Batch size 1, with warm-up and CUDA-synchronized timing.
 
 Run:
   PYTHONPATH=. python scripts/measure_latency.py \

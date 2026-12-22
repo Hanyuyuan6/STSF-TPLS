@@ -1,4 +1,4 @@
-"""Checkpoint loading with an explicit unsafe-pickle opt-in."""
+"""Checkpoint loading; pickle is opt-in."""
 
 from __future__ import annotations
 
@@ -8,11 +8,9 @@ import torch
 
 
 def load_checkpoint(path, *, map_location=None, allow_unsafe_pickle=False):
-    """Load tensor/basic-type checkpoints, failing closed unless pickle is explicit.
+    """Load a checkpoint with ``weights_only=True`` unless pickle is explicitly allowed.
 
-    ``weights_only=True`` is a compatibility boundary, not a security sandbox for
-    PyTorch releases affected by checkpoint-deserialization advisories. Checkpoints
-    still need to come from a trusted source.
+    ``weights_only=True`` is not a security sandbox; load checkpoints only from a trusted source.
     """
     try:
         return torch.load(path, map_location=map_location, weights_only=True)

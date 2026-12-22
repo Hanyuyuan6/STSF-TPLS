@@ -1,5 +1,5 @@
 # Pinned direct dependencies (Python 3.11, standard PyPI wheels).
-# Transitive resolution is not hash-locked. Historical environments are provenance only.
+# Transitive dependencies are not pinned.
 torch==2.13.0
 torchvision==0.28.0
 numpy==1.26.4

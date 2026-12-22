@@ -1,14 +1,11 @@
-"""LiftUNetPP — skeleton for comparing 1D→2D lift modules (shared-GRU-front-end version).
+"""LiftUNetPP: 1-D to 2-D lift modules compared behind a shared GRU front end.
 
-Where it sits in the architecture (our choice): the interchangeable module goes **after the GRU and before ConvNeXt**,
-i.e. the `meanlast pooling + seq_to_seed(Linear) + reshape + conv_lift(FSRCNN)` stretch of the original `gru_unetpp.py`.
+bucket -> input_proj -> biGRU -> seq (B, T, 2*hidden) -> lift -> (B, init_feat_ch, hw, hw)
+       -> ConvNeXt -> attention -> upsampling -> [aux] -> UNet++
 
-- **shared front end** (identical for every variant): `bucket → input_proj → biGRU → seq (B, T, gru_dim=2*hidden)`.
-- **swappable lift module**: `lift(seq) -> feat (B, init_feat_ch, init_feat_hw, init_feat_hw)`, (32,16,16) by default.
-- **shared tail** (reused verbatim from GRUUNetPP): `ms_enhance(ConvNeXt) → attn_stack → adaptive_upsample → [aux] → UNet++`.
-
-Since the GRU is shared, the swappable modules are matched to a parameter budget of ≈ 4.4M (= the original seq_to_seed 4.19M + conv_lift 0.17M).
-Six variants: gru (reference) / srconv / attn / inr / mamba (SSM, 2024) / kan (Kolmogorov-Arnold, 2024).
+Only the lift changes; the front end and the tail are those of GRUUNetPP. The lifts are matched to
+about 4.4M parameters, the size of the original linear seed (4.19M) plus FSRCNN (0.17M):
+gru (reference), srconv, attn, inr, mamba (2024) and kan (2024).
 """
 
 import math
@@ -29,9 +26,8 @@ from .fsrcnn_blocks import FSRCNNBlock
 from .attn_lift import AttnLift
 
 
-# Utilities duplicated from src/models/gru_unetpp.py (_compute_seq_len, _build_adaptive_upsample, _init_weights
-# and the ms_enhance/attn/aux/UNet++ tail): for the same config and seed, lift='attn' matches GRUUNetPP in
-# parameter count and outputs, so the lift ablation is capacity-matched.
+# Helpers duplicated from gru_unetpp.py, so that lift='attn' has the same parameter count and outputs
+# as GRUUNetPP for the same config and seed.
 def _compute_seq_len(bucket_size: int) -> int:
     preferred = [64, 32, 16, 8]
     for s in preferred:
@@ -52,7 +48,7 @@ def _pool(seq, mode='meanlast'):
     return seq.mean(dim=1)
 
 
-# lift #0: gru (reference) — pool + Linear seed + FSRCNN (= the original STSF lift, with the GRU factored out)
+# gru (reference): pooling, linear seed and FSRCNN, as in the original STSF lift
 class GRULift(nn.Module):
     def __init__(self, gru_dim, init_feat_hw, init_feat_ch,
                  seq_pool='meanlast', seed_ch=16, dropout=0.1, dp_prob=0.0, **kwargs):
@@ -75,7 +71,7 @@ class GRULift(nn.Module):
         return self.conv_lift(feat)
 
 
-# lift #5: srconv — pool + Linear seed + RDB + PixelShuffle (a strong generic super-resolution control)
+# srconv: pooling, linear seed, RDB and PixelShuffle
 class _RDB(nn.Module):
     def __init__(self, ch, growth=32, n_layers=4):
         super().__init__()
@@ -120,11 +116,10 @@ class SRConvLift(nn.Module):
         return self.out_conv(self.upsample(self.rdbs(s)))
 
 
-# lift #3: attn — the main model's lift, defined in attn_lift.py and imported here
-# AttnLift / _CrossBlock live in attn_lift.py (the GRUUNetPP main line and this ablation framework share one implementation).
+# attn: AttnLift, shared with GRUUNetPP (attn_lift.py)
 
 
-# lift #2: inr — pool→latent z; a coordinate MLP (Fourier features) renders point by point
+# inr: a coordinate MLP with Fourier features renders the pooled latent point by point
 class INRLift(nn.Module):
     def __init__(self, gru_dim, init_feat_hw, init_feat_ch, seq_pool='meanlast',
                  latent_dim=256, n_freq=16, hidden=960, depth=5, dropout=0.1, **kwargs):
@@ -163,10 +158,12 @@ class INRLift(nn.Module):
         return out.transpose(1, 2).reshape(B, self.init_feat_ch, self.hw, self.hw)
 
 
-# lift #A: mamba — a selective state space (Mamba/Vision-Mamba, 2024) processes the GRU sequence, then lifts
+# mamba: a selective state space model runs over the GRU sequence before the lift
 class _MambaBlock(nn.Module):
-    """Simplified Mamba (S6): in_proj → causal conv1d → SiLU → selective SSM (input-dependent Δ,B,C) → gating → out_proj.
-    A pure-torch sequential scan (T≤64, so the cost is negligible). See Gu & Dao 2023 / Vision Mamba 2401.09417."""
+    """Simplified Mamba block (S6), a plain sequential scan in PyTorch.
+
+    See Gu & Dao 2023 and Vision Mamba (arXiv:2401.09417).
+    """
 
     def __init__(self, d_model, d_state=16, d_conv=4, expand=2):
         super().__init__()
@@ -235,9 +232,9 @@ class MambaLift(nn.Module):
         return self.conv_lift(seed)
 
 
-# lift #B: kan — a Kolmogorov-Arnold (learnable B-spline edges, 2024) lift bottleneck
+# kan: a Kolmogorov-Arnold bottleneck with learnable B-spline edges
 class _KANLinear(nn.Module):
-    """An efficient-kan style KAN linear layer: a base (SiLU) path + a B-spline path (fixed grid). See Liu et al. 2404.19756."""
+    """KAN layer in the style of efficient-kan: a SiLU base path plus B-splines on a fixed grid (arXiv:2404.19756)."""
 
     def __init__(self, in_f, out_f, grid_size=5, spline_order=3, grid_range=(-1.0, 1.0)):
         super().__init__()
@@ -285,13 +282,12 @@ class KANLift(nn.Module):
 
     def forward(self, seq):
         B = seq.size(0)
-        h = torch.tanh(self.down(_pool(seq, self.seq_pool)))   # squash into [-1,1] to line up with the KAN grid
+        h = torch.tanh(self.down(_pool(seq, self.seq_pool)))  # to [-1,1], the range of the KAN grid
         h = self.kan(h)
         seed = self.up(h).view(B, self.seed_ch, self.hw, self.hw)
         return self.conv_lift(seed)
 
 
-# registry + factory
 LIFT_REGISTRY = {
     'gru': GRULift,
     'srconv': SRConvLift,
@@ -308,7 +304,6 @@ def build_lift(lift_type, gru_dim, init_feat_hw, init_feat_ch, **lift_kwargs):
     return LIFT_REGISTRY[lift_type](gru_dim, init_feat_hw, init_feat_ch, **lift_kwargs)
 
 
-# skeleton: shared GRU front end + swappable lift + shared tail
 class LiftUNetPP(BaseSegmentationModel):
     input_type = 'bucket'
 
@@ -355,7 +350,7 @@ class LiftUNetPP(BaseSegmentationModel):
         self.upsample_target_ratio = float(upsample_target_ratio)
         self.upsample_target_size = int(upsample_target_size) if upsample_target_size is not None else None
 
-        # shared front end: input_proj + biGRU
+        # front end
         self.seq_len = _compute_seq_len(self.bucket_size)
         self.input_size = self.bucket_size // self.seq_len
         self.input_proj = nn.Sequential(
@@ -365,14 +360,14 @@ class LiftUNetPP(BaseSegmentationModel):
                           dropout=dropout if num_layers > 1 else 0.0, bidirectional=True)
         gru_dim = hidden_size * 2
 
-        # swappable lift module
+        # lift
         lk = dict(lift_kwargs) if lift_kwargs else {}
         lk.setdefault('seq_pool', self.seq_pool)
         lk.setdefault('dropout', dropout)
         lk.setdefault('dp_prob', self.dp_prob)
         self.lift = build_lift(self.lift_type, gru_dim, self.init_feat_hw, self.init_feat_ch, **lk)
 
-        # shared tail (same code as GRUUNetPP)
+        # tail, as in GRUUNetPP
         ms_modules = [ConvNeXtLiteBlock(self.init_feat_ch, drop_path=self.dp_prob)
                       for _ in range(self.ms_blocks)] if self.use_multi_scale else []
         self.ms_enhance = nn.Sequential(*ms_modules) if ms_modules else nn.Identity()

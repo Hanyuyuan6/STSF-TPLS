@@ -1,27 +1,20 @@
 # -*- coding: utf-8 -*-
-"""Real-hardware MNIST digit-1 evaluation.
+"""Evaluation on measurements from the optical bench: MNIST digit "1", test index 8 of MNISTSegDataset.
 
-Target: MNISTSegDataset test index 8 = digit "1". Physical DMD acquisition read from --real_dir:
-  B_STSF-TPLS_MNIST_image_000008_run00{1,2}.mat  (keys: B raw bipolar, d_B differential).
-  The .mat captures are not in the repository; supply your own (see README).
+Reads the DMD captures B_STSF-TPLS_MNIST_image_000008_run00{1,2}.mat from --real_dir (keys: B raw
+bipolar, d_B differential). They are not in the repository; supply your own (see README).
 
-Three lifting strategies, with preprocessing matched to base_dataset.py / bucket.py /
-predict_from_bucket.py:
-  STSF   = GRUUNetPP  (checkpoints/rev_mnist_tpls_m512_s42)  <- bucket = minmax(d_B[:512])
-  SPIFS  = FCNUNetPP  (checkpoints/rev_mnist_fcn_m512_s42)   <- bucket = minmax(d_B[:512])
-  TA-HSI = tradgi recon(d_B[:512] raw) -> ta_mnist_hsi segmenter (recon-image input)
+Three pipelines, with the preprocessing of base_dataset.py / bucket.py / predict_from_bucket.py:
+  STSF   = GRUUNetPP (checkpoints/rev_mnist_tpls_m512_s42), bucket = minmax(d_B[:512])
+  SPIFS  = FCNUNetPP (checkpoints/rev_mnist_fcn_m512_s42),  bucket = minmax(d_B[:512])
+  TA-HSI = tradgi reconstruction of d_B[:512] -> ta_mnist_hsi segmenter
 
-The bucket models are trained on `patterns @ image` with patterns in {+1,-1} (Sylvester Hadamard),
-whose physical analog is the differential bucket d_B, not the all-positive B. The captures hold
-both, so this script reads d_B explicitly to match training.
+The bucket models are trained on `patterns @ image` with patterns in {+1,-1}, whose physical analog is the
+differential bucket d_B, not the all-positive B.
 
-GT mask: MNISTSegDataset test index 8 -> (digit>0) -> resize128 NEAREST -> (>127). This differs
-from torchvision test[8]: the test pool is subsampled, so dataset idx 8 maps to torchvision idx 40,
-while torchvision test[8] is a "5". See build_gt() for the derivation.
-fg IoU: positive-class IoU = |pred & gt| / |pred | gt|  (== metrics iou_per[1]).
-
-sim_upper = clean simulated measurement of the same digit-1 image (phi @ img128, no hardware noise)
-through the same three methods, which isolates the sim-to-real hardware gap on one target.
+Ground truth: digit > 0, resized to 128 (nearest), > 127; see build_gt(). fg IoU is the IoU of the
+positive class. sim_upper runs the same pipelines on the simulated, noise-free measurement of the same
+image, which isolates the gap between simulation and hardware.
 
 Usage (needs the checkpoints listed in CKPT under checkpoints/):
   python -m scripts.realtest_eval --real_dir path/to/captures --out_dir realtest_out
@@ -41,8 +34,8 @@ from scipy.io import loadmat
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from scripts.predict_from_bucket import _safe_minmax_norm          # noqa: E402  DL normalization, bit-aligned
-from src.utils.ghost_patterns import get_hadamard_matrix           # noqa: E402  natural-order Sylvester (M,N)
+from scripts.predict_from_bucket import _safe_minmax_norm  # noqa: E402
+from src.utils.ghost_patterns import get_hadamard_matrix  # noqa: E402
 from src.reconstruction import trad_gi_recon                       # noqa: E402
 import src.models as models                                        # noqa: E402
 import torchvision                                                 # noqa: E402
@@ -51,12 +44,12 @@ DEV = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 IMG = 128
 N = IMG * IMG
 M = 512
-# Defaults, both overridable on the CLI. The .mat captures are gitignored (`*.mat`); when none are
-# found under --real_dir the hardware runs are skipped and only the simulated upper bound is reported.
+# Defaults, overridable on the CLI. Without .mat captures under --real_dir, only the simulated
+# upper bound is reported.
 OUT = ROOT / 'realtest_out'
-REAL = ROOT / 'test'   # default --real_dir
+REAL = ROOT / 'test'
 
-CKPT = {  # method -> checkpoint directory name (takes the *best*.pth inside it)
+CKPT = {  # method -> checkpoint directory (the *best*.pth inside is loaded)
     'STSF':   'rev_mnist_tpls_m512_s42',
     'SPIFS':  'rev_mnist_fcn_m512_s42',
     'TA_HSI': 'ta_mnist_hsi_s42',
@@ -90,12 +83,14 @@ def seg_logits(model, x):
 
 
 def build_gt():
-    """Target = MNISTSegDataset test index 8 (subsampled pool), not torchvision test[8].
-    specific_datasets.py:189-194 -> test pool=range(10000), cap=2000, sel=linspace(0,9999,2000).round();
-    dataset idx 8 -> torchvision idx sel[8]=40 = digit-1 (fg~6.1%). torchvision test[8] is a '5'."""
+    """Image and ground-truth mask of MNISTSegDataset test index 8.
+
+    The test pool keeps linspace(0, 9999, 2000).round() of the 10000 test digits, so index 8 is
+    torchvision index 40, a "1" (torchvision's own test[8] is a "5").
+    """
     ds = torchvision.datasets.MNIST(str(ROOT / 'data_rev' / '_mnist_raw'), train=False, download=True)
-    sel = np.linspace(0, len(ds) - 1, 2000).round().astype(int)   # == specific_datasets.py:193
-    orig_idx = int(sel[8])                                        # dataset test idx 8 -> torchvision idx
+    sel = np.linspace(0, len(ds) - 1, 2000).round().astype(int)  # same subsampling as MNISTSegDataset
+    orig_idx = int(sel[8])
     pil, label = ds[orig_idx]                            # PIL 'L' 28x28
     print(f'[GT] dataset test idx 8 -> torchvision idx {orig_idx}')
     arr28 = np.array(pil)
@@ -120,11 +115,11 @@ def read_dB(matpath):
     v = np.asarray(md['d_B']).squeeze().astype(np.float32)
     if v.ndim != 1 or v.shape[0] < M:
         raise ValueError(f'd_B bad shape {v.shape}')
-    return v[:M]                                         # raw differential bucket, first M (natural order)
+    return v[:M]  # raw differential bucket, first M rows
 
 
 def predict_bucket(model, thr, bucket_raw_M):
-    b = _safe_minmax_norm(bucket_raw_M)                  # (M,) minmax -> matches the training bucket_norm
+    b = _safe_minmax_norm(bucket_raw_M)  # (M,), min-max normalized as in training
     x = torch.from_numpy(b).float().unsqueeze(0).to(DEV)  # (1, M)
     with torch.no_grad():
         lg = seg_logits(model, x)
@@ -155,12 +150,11 @@ def main():
     img128, gt, label = build_gt()
     Image.fromarray((gt * 255).astype(np.uint8)).save(OUT / 'gt_mask.png')
     Image.fromarray((img128 * 255).astype(np.uint8)).save(OUT / 'target_img.png')
-    # the torchvision index is printed inside build_gt()
     print(f'[GT] MNISTSegDataset test idx 8, label={label} '
           f'gt_fg_pct={100*gt.mean():.2f}%')
 
-    phi = get_hadamard_matrix(N, M).astype(np.float32)   # (M, N) natural-order Sylvester
-    sim_bucket = (phi @ img128.reshape(-1)).astype(np.float32)  # (M,) raw clean measurement
+    phi = get_hadamard_matrix(N, M).astype(np.float32)  # (M, N)
+    sim_bucket = (phi @ img128.reshape(-1)).astype(np.float32)  # (M,)
 
     models_loaded = {}
     for meth, dirn in CKPT.items():
@@ -195,8 +189,7 @@ def main():
             Image.fromarray((mask * 255).astype(np.uint8)).save(OUT / f'{rk}_{meth}_mask.png')
             print(f'  {rk:7s} {meth:7s} fg_IoU={iou:.4f}  pred_fg%={100*mask.mean():.2f}')
 
-    # run-to-run pairIoU (run-to-run stability): IoU(run001_mask, run002_mask) per method.
-    # Needs both captures; with only one in --real_dir it is undefined, not zero.
+    # IoU between the masks of the two captures, per method; undefined with a single capture
     pair = {}
     if 'run001' in masks and 'run002' in masks:
         for meth in CKPT:

@@ -1,17 +1,15 @@
-"""recon_dump.py — dump classical reconstructions as a standard segmentation dataset (for task-adapted recon-then-seg)
+"""Dump classical reconstructions as a segmentation dataset, for the task-adapted recon-then-segment arm.
 
-Independent of any segmentation checkpoint: for every image of the given dataset/split
-    1) compute bucket_raw with the same Φ as in training (Sylvester natural-order Hadamard, get_hadamard_matrix(N, M));
-    2) reconstruct according to --method:
-         hsi -> src.reconstruction.trad_gi_recon   (Hadamard inverse transform; HSI=tradgi in run_all.sh)
-         cs  -> src.reconstruction.admm_l1_recon   (ADMM-L1+DCT; paper parameters l1=0.01, rho=1.0, steps=100)
-    3) reconstructions go to  <out_root>/<method>_<dataset>/<split>/images/<stem>.png (grayscale 128x128, 0-255)
-       GT masks go to <out_root>/<method>_<dataset>/<split>/masks/<stem>.png  (same stem, same size;
-       binary=0/255, multi-class=evenly spaced gray levels 0/128/255, matching the data_rev mask encoding, so
-       FolderSegDataset('custom') / WBCDataset('wbc') can read them straight back).
+For every image of the given dataset and split:
+    1. compute bucket_raw with the Phi used in training (natural-order Hadamard, get_hadamard_matrix(N, M));
+    2. reconstruct with --method
+         hsi: src.reconstruction.trad_gi_recon (Hadamard inverse transform, "tradgi" in run_all.sh)
+         cs:  src.reconstruction.admm_l1_recon (ADMM-L1 in a DCT basis; l1=0.01, rho=1.0, steps=100)
+    3. write <out_root>/<method>_<dataset>/<split>/images/<stem>.png (grayscale, 128x128, 0-255) and
+       masks/<stem>.png in the encoding of data_rev (binary 0/255, multi-class evenly spaced), so that
+       FolderSegDataset('custom') and WBCDataset('wbc') can read them.
 
-Idempotent only after a complete hash inventory validates. Partial runs are rewritten;
-PNGs are written atomically (tmp+replace), so an interrupt leaves no half-written file.
+A finished dump is skipped once its file hashes check out; a partial one is rewritten.
 
 Usage (from the repository root, PYTHONPATH=repository root):
     python scripts/recon_dump.py --dataset carvana --split test --method hsi --limit 8
@@ -49,7 +47,7 @@ DATASET_META = {
 
 
 def to_uint8_gray(arr01):
-    """float [0,1] -> uint8 grayscale (same logic as to_uint8_gray in scripts/reconstruct_eval.py)"""
+    """float [0,1] -> uint8 grayscale, as to_uint8_gray in scripts/reconstruct_eval.py"""
     arr = np.asarray(arr01)
     if not np.isfinite(arr).all():
         raise FloatingPointError("reconstruction contains NaN or Inf; refusing to publish a PNG")
@@ -58,14 +56,14 @@ def to_uint8_gray(arr01):
 
 
 def save_png_atomic(u8_hw, path: Path):
-    """Write a tmp file first, then os.replace, so an interrupt cannot leave a truncated PNG"""
+    """Write to a temporary file and rename, so an interrupt leaves no truncated PNG."""
     tmp = path.with_suffix('.png.tmp')
-    Image.fromarray(u8_hw).save(tmp, format='PNG')  # 2D uint8 -> automatically 'L' grayscale
+    Image.fromarray(u8_hw).save(tmp, format='PNG')
     os.replace(tmp, path)
 
 
 def write_json_atomic(payload, path: Path):
-    """Atomically publish a JSON manifest."""
+    """Write a JSON manifest through a temporary file."""
     tmp = path.with_suffix(path.suffix + '.tmp')
     with open(tmp, 'w', encoding='utf-8') as f:
         json.dump(payload, f, indent=2, ensure_ascii=False, sort_keys=True)
@@ -74,7 +72,7 @@ def write_json_atomic(payload, path: Path):
 
 
 def generation_signature(generation):
-    """Stable digest covering every setting that can change dumped pixels."""
+    """Digest of every setting that changes the dumped pixels."""
     encoded = json.dumps(
         generation, sort_keys=True, separators=(',', ':'), ensure_ascii=False,
     ).encode('utf-8')
@@ -82,7 +80,7 @@ def generation_signature(generation):
 
 
 def validate_existing_generation(meta_path: Path, has_outputs, expected_signature):
-    """Reject legacy or differently generated outputs instead of mixing them."""
+    """Refuse to add to a dump generated with other settings."""
     if not meta_path.exists():
         if has_outputs:
             raise RuntimeError(
@@ -110,7 +108,7 @@ def validate_existing_generation(meta_path: Path, has_outputs, expected_signatur
 
 
 def sample_stem(dataset, idx):
-    """folder-style datasets -> the image file stem; MNIST (samples are torchvision indices) -> mnist_<idx:05d>"""
+    """Image file stem; MNIST samples are torchvision indices and become mnist_<idx:05d>."""
     entry = dataset.samples[idx]
     if isinstance(entry, (tuple, list)) and hasattr(entry[0], 'stem'):
         return entry[0].stem
@@ -118,7 +116,7 @@ def sample_stem(dataset, idx):
 
 
 def update_source_content_hash(hasher, dataset, idx):
-    """Hash the source bytes (or decoded sample) so same-name edits invalidate a dump."""
+    """Hash the source bytes (or the decoded sample), so that an edited source invalidates the dump."""
     entry = dataset.samples[idx]
     paths = []
     if isinstance(entry, (tuple, list)):
@@ -131,7 +129,7 @@ def update_source_content_hash(hasher, dataset, idx):
                     hasher.update(chunk)
         return
 
-    # Index-backed datasets such as MNIST have no per-sample source path.
+    # index-based datasets such as MNIST have no source path
     image, mask = dataset._load_pair(idx)
     for value in (image, mask):
         array = np.asarray(value)
@@ -141,7 +139,7 @@ def update_source_content_hash(hasher, dataset, idx):
 
 
 def implementation_fingerprint(dataset):
-    """Hash the local implementation files that participate in pixel generation."""
+    """Hash the source files that determine the pixels."""
     files = {
         Path(__file__).resolve(),
         Path(inspect.getfile(get_hadamard_matrix)).resolve(),
@@ -167,7 +165,7 @@ def encode_mask_png(mask_idx_hw, num_classes):
 
 
 def reconstruct_batch(method, buckets_bm, img_size, patterns, device, cs_args):
-    """Returns (B,1,H,W) float in [0,1]; the algorithms are reused straight from src.reconstruction (as in the paper)"""
+    """Reconstruct to (B,1,H,W) float in [0,1] with the functions of src.reconstruction."""
     if method == 'hsi':
         return trad_gi_recon(patterns, buckets_bm, img_size, device)
     if method == 'cs':
@@ -192,14 +190,13 @@ def main():
     parser.add_argument('--limit', type=int, default=0, help='process only the first N images of the split (0=all; for a dry run)')
     parser.add_argument('--batch_size', type=int, default=64, help='reconstruction batch size')
     parser.add_argument('--device', default=None, help='cuda/cpu (auto by default)')
-    # CS(ADMM-L1) parameters, defaults matching the reconstruction baseline of run_all.sh: --reg_weight 0.01 --rho 1.0 --steps 100
+    # ADMM-L1 parameters, defaults as in run_all.sh
     parser.add_argument('--cs_l1_weight', type=float, default=0.01)
     parser.add_argument('--cs_rho', type=float, default=1.0)
     parser.add_argument('--cs_steps', type=int, default=100)
-    # noise-augmented TA dump: inject AC-ref Gaussian into the bucket before reconstruction
-    # (sigma = std(raw[:,1:]) * 10^(-SNR/20)), matching the AC reference of evaluate.py /
-    # ta_noise_eval. numpy std here is ddof=0 vs torch ddof=1 there: sigma differs by
-    # sqrt(M/(M-1)) ~ 1.001, i.e. +0.0085 dB (see src/utils/bucket.py).
+    # noise-augmented TA dump: AC-referenced Gaussian noise on the bucket before reconstruction,
+    # sigma = std(raw[:,1:]) * 10^(-SNR/20) as in evaluate.py and ta_noise_eval.py; numpy's std is
+    # ddof=0, torch's ddof=1 (+0.0085 dB, see src/utils/bucket.py).
     parser.add_argument('--noise_snr_db', type=float, default=None,
                         help='fixed measurement-domain SNR (dB) injected before recon; None=clean (original behavior)')
     parser.add_argument('--noise_mixed', action='store_true',
@@ -241,7 +238,7 @@ def main():
     logging.info(f"dataset={args.dataset} split={args.split} method={args.method} "
                  f"M={M}/{N} ({M / N:.2%}) device={device}")
 
-    # same Φ as in training: BaseSegmentationDataset internally uses get_hadamard_matrix_cached(N, M, perm_seed=None)
+    # same Phi as in training
     dataset = get_dataset(
         args.dataset,
         root_dir=data_root,
@@ -317,8 +314,7 @@ def main():
             "A matching but incomplete dump exists; every selected pair will be rewritten."
         )
 
-    # Publish the signature before the first PNG. A killed run can only be resumed
-    # with an identical generation contract.
+    # Written before the first PNG, so an interrupted run resumes only with the same settings.
     write_json_atomic({
         'generation_signature': signature,
         'generation': generation,
@@ -326,7 +322,7 @@ def main():
         'status': 'in_progress',
     }, meta_path)
 
-    # Both HSI (adjoint) and CS use exactly the acquired first M Hadamard rows.
+    # both methods use the first M Hadamard rows
     patterns = get_hadamard_matrix(N, M)
 
     n_take = min(total, args.limit) if args.limit > 0 else total
@@ -341,8 +337,7 @@ def main():
             return
         buckets = np.stack([b for _, _, b, _ in pending]).astype(np.float32)  # (B, M)
         if args.noise_mixed or args.noise_snr_db is not None:
-            # Derive an independent RNG stream from the dataset index. This makes
-            # noisy output invariant to batch size, skips, and interrupted resumes.
+            # one RNG stream per dataset index, so the noise does not depend on batch size or resuming
             for row, (sample_idx, _, _, _) in enumerate(pending):
                 sample_rng = np.random.default_rng(
                     np.random.SeedSequence([args.noise_seed, sample_idx])
@@ -362,7 +357,7 @@ def main():
 
     for idx in range(n_take):
         stem = sample_stem(dataset, idx)
-        sample = dataset[idx]  # bucket_raw = Φ @ image (CPU path, noise-free, no augmentation, deterministic)
+        sample = dataset[idx]  # bucket_raw = Phi @ image (CPU path, no noise, no augmentation)
         pending.append((idx, stem, sample['bucket_raw'], sample['mask']))
         if len(pending) >= args.batch_size:
             flush()

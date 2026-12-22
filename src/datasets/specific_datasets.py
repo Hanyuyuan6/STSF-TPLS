@@ -8,20 +8,17 @@ import cv2
 
 
 def canonical_gray_map(msk_array, num_classes):
-    """WBC mask gray level -> class index: snap every pixel to the nearest canonical gray level.
+    """Map WBC mask gray levels to class indices by snapping each pixel to the nearest canonical level.
 
-    WBC masks encode the classes as fixed, evenly spaced gray levels (3 classes -> 0/128/255 = background/cytoplasm/nucleus). A few masks carry stray
-    annotation-noise gray levels; snapping to the nearest canonical level makes the class depend on the gray value itself rather than on the rank
-    of the levels present in that image. With a rank-based mapping, a noise value below 128 takes the cytoplasm rank and mislabels the
-    foreground of the whole image (Dataset2/034 is such a mask).
-
-    Defined at module level so that `test/test_anchors.py` can import and test it directly.
+    The classes are stored as evenly spaced gray levels (3 classes: 0/128/255 = background/cytoplasm/nucleus),
+    and a few masks contain stray levels. Ranking the levels present in a mask would turn a stray value below
+    128 into cytoplasm and mislabel the foreground (Dataset2/034 is such a mask).
 
     Args:
-        msk_array: mask gray-level array (H, W), any integer dtype.
-        num_classes: number of classes; the canonical gray levels are linspace(0, 255, num_classes) rounded to integers.
+        msk_array: gray-level mask (H, W), any integer dtype.
+        num_classes: number of classes; the canonical levels are linspace(0, 255, num_classes), rounded.
     Returns:
-        (H, W) uint8 array of class indices, valued in [0, num_classes-1].
+        (H, W) uint8 array of class indices in [0, num_classes-1].
     """
     msk_array = np.asarray(msk_array).astype(np.int16)
     levels = np.rint(np.linspace(0, 255, num_classes)).astype(np.int16)
@@ -173,8 +170,11 @@ class VOCDataset(FolderSegDataset):
 
 
 class MNISTSegDataset(BaseSegmentationDataset):
-    """MNIST as binary segmentation: image = the upscaled handwritten digit, mask = the digit foreground (pixels > 0).
-    train/val come from the official train set (val = a deterministic slice of the last 10%), test from the official test set. torchvision downloads it, no prepare step needed."""
+    """MNIST as binary segmentation: the upscaled digit is the image, its foreground (pixels > 0) the mask.
+
+    train/val come from the official training set (val = last 10%), test from the official test set;
+    torchvision downloads them.
+    """
 
     def _scan_samples(self):
         import torchvision
@@ -186,9 +186,9 @@ class MNISTSegDataset(BaseSegmentationDataset):
             pool, cap = list(range(0, int(n * 0.9))), 5000
         elif self.mode == 'val':
             pool, cap = list(range(int(n * 0.9), n)), 1000
-        else:  # test
+        else:
             pool, cap = list(range(n)), 2000
-        # deterministic evenly spaced subsampling (keeps the digit class distribution balanced), holding the size at a scale that can be rerun over several seeds
+        # evenly spaced subset, which keeps the digit classes balanced
         if len(pool) > cap:
             sel = np.linspace(0, len(pool) - 1, cap).round().astype(int)
             pool = [pool[i] for i in sel]

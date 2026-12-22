@@ -1,21 +1,13 @@
-"""
-FSRCNN (Fast Super-Resolution CNN) feature extraction module
-Feature extraction block designed after the paper "Image-free single-pixel segmentation"
-"""
+"""FSRCNN feature extraction, after "Image-free single-pixel segmentation" (Liu et al., 2023)."""
 
 import torch
 import torch.nn as nn
 
 
 class FSRCNNBlock(nn.Module):
-    """
-    FSRCNN feature extraction block, made of five stages:
-    1. feature extraction (5×5 convolution)
-    2. shrinking (1×1 convolution reducing the number of channels)
-    3. non-linear mapping (several 3×3 convolution layers, with optional attention and dropout)
-    4. expanding (1×1 convolution restoring the number of channels)
-    5. deconvolution (upsampling, or a plain convolution that keeps the size)
-    Reference: Dong et al. "Accelerating the Super-Resolution Convolutional Neural Network"
+    """Five FSRCNN stages (Dong et al., "Accelerating the Super-Resolution Convolutional Neural Network"):
+    5x5 feature extraction, 1x1 shrinking, 3x3 mapping layers with optional attention and dropout,
+    1x1 expanding, and a deconvolution (a plain convolution when the size is kept).
     """
 
     def __init__(self,
@@ -30,7 +22,6 @@ class FSRCNNBlock(nn.Module):
                  dropout_rate=0.0):
         super(FSRCNNBlock, self).__init__()
 
-        # check that the arguments are valid
         assert in_channels >= 1, f"the number of input channels must be >=1, got {in_channels}"
         assert out_channels >= 1, f"the number of output channels must be >=1, got {out_channels}"
         assert d >= 1, f"the feature dimension d must be >=1, got {d}"
@@ -40,21 +31,21 @@ class FSRCNNBlock(nn.Module):
         self.in_channels = in_channels
         self.out_channels = out_channels
 
-        # feature extraction layer: 5x5 convolution to d channels, keeping the spatial size, followed by BatchNorm and PReLU
+        # feature extraction
         self.feature_extraction = nn.Sequential(
             nn.Conv2d(in_channels, d, kernel_size=5, padding=2, bias=False),
             nn.BatchNorm2d(d),
             nn.PReLU()
         )
 
-        # shrinking layer: 1x1 convolution down to s channels to cut the compute, followed by BatchNorm and PReLU
+        # shrinking
         self.shrinking = nn.Sequential(
             nn.Conv2d(d, s, kernel_size=1, bias=False),
             nn.BatchNorm2d(s),
             nn.PReLU()
         )
 
-        # non-linear mapping layers: m 3x3 convolution blocks, each a convolution, BatchNorm and PReLU
+        # non-linear mapping
         mapping_layers = []
         for i in range(m):
             mapping_layers.extend([
@@ -63,7 +54,7 @@ class FSRCNNBlock(nn.Module):
                 nn.PReLU()
             ])
 
-            # insert an attention module (SE or CBAM) at the middle layer
+            # SE or CBAM at the middle layer
             if i == m // 2:
                 if use_se:
                     from .unetpp_blocks import SEBlock
@@ -72,20 +63,20 @@ class FSRCNNBlock(nn.Module):
                     from .unetpp_blocks import CBAMBlock
                     mapping_layers.append(CBAMBlock(s))
 
-            # for every layer but the last, add Dropout2d according to dropout_rate to prevent overfitting
+            # dropout on all but the last layer
             if dropout_rate > 0 and i < m - 1:
                 mapping_layers.append(nn.Dropout2d(dropout_rate))
 
         self.mapping = nn.Sequential(*mapping_layers)
 
-        # expanding layer: 1x1 convolution restoring the channels back to d, followed by BatchNorm and PReLU
+        # expanding
         self.expanding = nn.Sequential(
             nn.Conv2d(s, d, kernel_size=1, bias=False),
             nn.BatchNorm2d(d),
             nn.PReLU()
         )
 
-        # deconvolution layer: if upscale_factor>1 a transposed convolution does the upsampling; otherwise a plain convolution keeps the size
+        # transposed convolution for upscale_factor > 1, else a plain convolution
         if upscale_factor > 1:
             self.deconvolution = nn.ConvTranspose2d(
                 d, out_channels,
@@ -103,15 +94,13 @@ class FSRCNNBlock(nn.Module):
                 bias=False
             )
 
-        # the final batch normalization and ReLU activation
         self.final_bn = nn.BatchNorm2d(out_channels)
         self.final_act = nn.ReLU(inplace=True)
 
-        # weight initialization
         self._init_weights()
 
     def _init_weights(self):
-        """Initialize the weights of the convolution and normalization layers"""
+        """Initialize the convolution and normalization layers."""
         for m in self.modules():
             if isinstance(m, nn.Conv2d):
                 if m.weight.numel() > 0:
@@ -130,21 +119,11 @@ class FSRCNNBlock(nn.Module):
                     nn.init.constant_(m.bias, 0)
 
     def forward(self, x):
-        """
-        The forward pass
-
-        Input:
-            x: the input feature map, of shape (B, C, H, W)
-
-        Returns:
-            the output feature map, of shape (B, out_channels, H', W')
-        """
-        # make sure the input is a 4-D tensor and that the channels match
+        """(B, C, H, W) -> (B, out_channels, H', W')"""
         assert x.dim() == 4, f"the input must be a 4-D tensor, current number of dimensions: {x.dim()}"
         assert x.size(1) == self.in_channels, \
             f"input channel mismatch: expected {self.in_channels}, got {x.size(1)}"
 
-        # run the five FSRCNN stages in order
         x = self.feature_extraction(x)
         x = self.shrinking(x)
         x = self.mapping(x)

@@ -11,23 +11,22 @@ class CombinedReconLoss(nn.Module):
     """
 
     def __init__(self, l1_weight=0.3, l2_weight=0.3, ssim_weight=0.4):
-        super().__init__()  # initialize through the parent constructor
-        self.l1_w = l1_weight  # L1 loss weight
-        self.l2_w = l2_weight  # L2 loss weight
-        self.ssim_w = ssim_weight  # SSIM loss weight
+        super().__init__()
+        self.l1_w = l1_weight
+        self.l2_w = l2_weight
+        self.ssim_w = ssim_weight
 
     def forward(self, pred, target):
-        # if pred or target is None, return a zero loss, placed on target's device or on the CPU
+        # nothing to reconstruct: zero loss
         if pred is None or target is None:
             device = target.device if isinstance(target, torch.Tensor) else 'cpu'
             return torch.tensor(0.0, device=device)
 
-        loss = 0.0  # start the total loss at 0
+        loss = 0.0
         if self.l1_w > 0:
-            loss += self.l1_w * F.l1_loss(pred, target)  # compute the L1 loss and accumulate it with its weight
+            loss += self.l1_w * F.l1_loss(pred, target)
         if self.l2_w > 0:
-            loss += self.l2_w * F.mse_loss(pred, target)  # compute the L2 loss and accumulate it with its weight
+            loss += self.l2_w * F.mse_loss(pred, target)
         if self.ssim_w > 0:
-            # structural similarity loss (SSIM), window size 5, averaged then accumulated with its weight
             loss += self.ssim_w * ssim_loss(pred, target, window_size=5).mean()
-        return loss  # return the weighted combined loss
+        return loss

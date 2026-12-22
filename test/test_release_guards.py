@@ -406,7 +406,7 @@ def test_wbc_protocols_record_actual_counts_and_full_v2_keeps_all_pairs(tmp_path
     assert legacy_info['test_samples'] == legacy_counts['test']
     assert all(value == 0 for value in legacy_info['cross_split_overlap_counts'].values())
 
-    # Protocol changes are never guessed or mixed into an existing prepared tree.
+    # an existing prepared tree keeps its protocol
     assert not preparer.prepare_dataset('wbc', wbc_protocol='full-v2')
     unchanged = json.loads(
         (tmp_path / 'wbc' / 'dataset_info.json').read_text(encoding='utf-8'))

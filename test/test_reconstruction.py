@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""ADMM-L1 reconstruction: known-answer test against an independent solver.
+"""ADMM-L1 reconstruction against an independent solver.
 
 `admm_l1_recon` (src/reconstruction/cs.py) is the paper's off-the-shelf CS reconstruction
 baseline (recon_dump.py --method cs; l1=0.01, rho=1.0, steps=100). This compares it with

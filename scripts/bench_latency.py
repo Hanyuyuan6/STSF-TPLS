@@ -1,10 +1,8 @@
-"""End-to-end per-sequence inference latency: image-free (STSF, SPIFS) vs
-reconstruct-then-segment (HSI/GI, ADMM-L1). Batch=1, RTX 4090, CUDA-synchronized.
+"""End-to-end inference latency per sequence: image-free (STSF, SPIFS) vs
+reconstruct-then-segment (HSI/GI, ADMM-L1).
 
-Operators (Hadamard sensing matrix, DCT basis, ADMM inverse term) are PREloaded onto
-the GPU once and excluded from timing -- they are fixed and precomputed in any deployed
-system; what we time is the marginal per-measurement-sequence cost. Models are randomly
-initialized (forward latency is weight-independent), so no checkpoint is needed.
+Batch size 1, RTX 4090, CUDA-synchronized. The operators (Hadamard matrix, DCT basis, ADMM inverse) are
+loaded onto the GPU once and not timed. The models are randomly initialized, so no checkpoint is needed.
 
 Run:  PYTHONPATH=. python scripts/bench_latency.py   (from the repo root)
 """
@@ -37,14 +35,14 @@ def call(model, x):
     return out["logits"] if isinstance(out, dict) else out
 
 
-# models (random init; latency is weight-independent)
+# models, randomly initialized
 n_stsf, stsf = make("configs/experiments/rev_carvana_tpls.yaml")       # GRUUNetPP
 n_spifs, spifs = make("configs/experiments/rev_carvana_fcn.yaml")      # FCNUNetPP
 n_seg, seg = make("configs/experiments/rev_carvana_traditional.yaml")  # BaselineUNetPP
 
 bucket = torch.randn(B, M, device=DEVICE)
 
-# preloaded operators (setup, not timed)
+# operators, loaded once and not timed
 H_acquired = torch.from_numpy(get_hadamard_matrix(N, M)).float().to(DEVICE)    # GI: (M,N)
 patterns = _ensure_A_MN(get_hadamard_matrix(N, M), IMG)                        # ADMM: (M,N)
 Psi = torch.from_numpy(dct_2d_matrix(IMG)).float().to(DEVICE)

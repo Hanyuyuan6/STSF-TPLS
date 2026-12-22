@@ -1,87 +1,86 @@
-project: 'single_pixel_segmentation'  # not read by any code; kept because the checkpoints embed it in their config
+project: 'single_pixel_segmentation'  # not used; the checkpoints carry it in their config
 
 data:
-  dataset: 'carvana'                  # dataset name
-  train_dir: 'data/carvana/train'     # training data path (the loaders take its parent as the data root)
-  val_dir: 'data/carvana/val'         # not read: the split is selected by mode='val', not by this path
-  img_size: 128                       # image size (width and height)
-  bucket_size: 512                    # bucket-signal length (single-pixel sensing)
-  classes: 1                         # number of classes (1 means binary)
-  preload: false                     # no preloading (augmentation, not loading, is the bottleneck)
-  num_workers: 8                     # data-loader worker processes
-  bucket_on_gpu: true                # compute the bucket matrix product on the GPU (faster on carvana; the dataset then skips the CPU path).
-                                     # Keep it true when using perm_seed or bucket_noise_snr_db below: only the GPU path honours them, and train.py refuses the unsafe combination.
-  perm_seed: null                    # acquisition-order ablation: when not null, apply a fixed seeded permutation to the M rows of Phi (identical in training and evaluation)
-  bucket_noise_snr_db: null          # measurement-domain training-noise SNR (dB); null = off (evaluation noise is set by evaluate.py --noise_snr_db)
+  dataset: 'carvana'
+  train_dir: 'data/carvana/train'  # the data root is the parent of this folder
+  val_dir: 'data/carvana/val'  # not used: the split is selected by mode='val'
+  img_size: 128
+  bucket_size: 512  # number of measurements M
+  classes: 1  # 1 = binary
+  preload: false
+  num_workers: 8
+  bucket_on_gpu: true  # compute the buckets on the GPU; required by perm_seed and bucket_noise_snr_db
+  perm_seed: null  # fixed row permutation of Phi (acquisition-order ablation)
+  bucket_noise_snr_db: null  # measurement noise during training, in dB; evaluate.py has its own --noise_snr_db
 
 augmentation:
   train:
-    enable: true                    # enable training-time augmentation
-    horizontal_flip: 0.5            # horizontal-flip probability
-    vertical_flip: 0.0              # vertical-flip probability
-    rotate_degree: 15               # random-rotation range (+/-15 degrees)
-    brightness: 0.2                 # brightness jitter
-    contrast: 0.2                   # contrast jitter
-    gaussian_noise_std: 0.01        # Gaussian-noise standard deviation
-    random_crop_scale: [0.85, 1.0] # random-crop scale range
+    enable: true
+    horizontal_flip: 0.5
+    vertical_flip: 0.0
+    rotate_degree: 15  # +/- degrees
+    brightness: 0.2
+    contrast: 0.2
+    gaussian_noise_std: 0.01
+    random_crop_scale: [0.85, 1.0]
   val:
-    enable: false                   # no augmentation on the validation set
+    enable: false
 
 model:
-  name: 'FCNUNetPP'                 # model name
+  name: 'FCNUNetPP'
   params:
-    img_size: 128                   # input image size
-    classes: 1                     # number of output classes
-    bilinear: true                  # use bilinear interpolation in the decoder
-    droppath_prob: 0                # DropPath probability (regularizer)
+    img_size: 128
+    classes: 1
+    bilinear: true
+    droppath_prob: 0
 
 training:
-  device: 'cuda'                   # training device (cuda or cpu)
-  epochs: 100                      # total number of epochs
-  batch_size: 16                  # batch size
-  amp: true                       # enable automatic mixed precision
-  optimizer: 'AdamW'              # optimizer type
-  learning_rate: 5e-4             # initial learning rate
-  weight_decay: 1e-4              # weight decay (L2 regularization)
-  optimizer_params: {}            # extra optimizer arguments (none)
-  scheduler: 'CosineAnnealingLR' # learning-rate scheduler type
+  device: 'cuda'
+  epochs: 100
+  batch_size: 16
+  amp: true
+  optimizer: 'AdamW'
+  learning_rate: 5e-4
+  weight_decay: 1e-4
+  optimizer_params: {}
+  scheduler: 'CosineAnnealingLR'
   scheduler_params:
-    T_max: 100                   # cosine-annealing period
-    eta_min: 1e-6                # minimum learning rate
+    T_max: 100
+    eta_min: 1e-6
   loss:
-    seg:                        # segmentation-loss configuration
-      name: 'CombinedSegmentationLoss'  # combined segmentation-loss name
+    seg:
+      name: 'CombinedSegmentationLoss'
       params:
-        dice_weight: 0.5         # Dice-loss weight
-        ce_weight: 0.5           # cross-entropy-loss weight
-        focal_weight: 0.0        # Focal-loss weight (unused)
-        focal_gamma: 2.0         # Focal-loss gamma
-        class_weights: null      # per-class weights (none)
-    aux_recon:                   # auxiliary reconstruction-loss configuration
-      name: 'CombinedReconLoss'  # combined reconstruction-loss name
+        dice_weight: 0.5
+        ce_weight: 0.5
+        focal_weight: 0.0
+        focal_gamma: 2.0
+        class_weights: null
+    aux_recon:
+      name: 'CombinedReconLoss'
       params:
-        l1_weight: 0.3           # L1-loss weight
-        l2_weight: 0.3           # L2-loss weight
-        ssim_weight: 0.4         # SSIM-loss weight
-    seg_weight: 1.0              # global segmentation-loss weight (multiplies the whole segmentation loss)
-    adaptive_loss:               # adaptive loss-weight configuration (only active when enabled and aux_recon_weight > 0)
-      enable: false              # enable adaptive weight scheduling
-      stage1_ratio: 0.3          # stage-1 share of the total epochs
-      stage2_ratio: 0.3          # stage-2 share of the total epochs
-      stage1_weights: [0.1, 0.9] # stage-1 segmentation / auxiliary weight split
-      stage2_weights: [0.5, 0.5] # stage-2 weight split
-      stage3_weights: [0.9, 0.1] # stage-3 weight split
-  checkpoint_dir: 'checkpoints'   # checkpoint output directory
-  experiment_name: 'default'       # experiment name (distinguishes save paths)
-  gradient_clip: 1.0              # gradient-clipping threshold (guards against exploding gradients)
-  early_stopping_patience: 15    # early-stopping patience (epochs without improvement before stopping)
-  save_interval: 100000          # effectively no periodic snapshots; only the best checkpoint is kept
+        l1_weight: 0.3
+        l2_weight: 0.3
+        ssim_weight: 0.4
+    seg_weight: 1.0  # weight of the whole segmentation loss
+    adaptive_loss:  # staged loss weights, used when enabled and aux_recon_weight > 0
+      enable: false
+      stage1_ratio: 0.3  # share of the epochs
+      stage2_ratio: 0.3
+      stage1_weights: [0.1, 0.9]  # [segmentation, auxiliary reconstruction]
+      stage2_weights: [0.5, 0.5]
+      stage3_weights: [0.9, 0.1]
+  checkpoint_dir: 'checkpoints'
+  experiment_name: 'default'
+  gradient_clip: 1.0
+  early_stopping_patience: 15  # epochs without improvement
+  save_interval: 100000  # no periodic snapshots, only the best checkpoint
 
 logging:
-  use_tensorboard: true          # enable TensorBoard logging
-  tb_logdir: 'runs'              # TensorBoard log root
-  log_images_every_n_epochs: 1  # log validation images every N epochs
-  max_log_images: 8             # maximum number of logged images
+  use_tensorboard: true
+  tb_logdir: 'runs'
+  log_images_every_n_epochs: 1
+  max_log_images: 8
 
 inference:
-  threshold: 0.5                # binary threshold at inference time
+  threshold: 0.5

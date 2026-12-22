@@ -1,11 +1,7 @@
-"""Anchor tests: known-answer and differential checks on the correctness primitives
-the reported metrics rest on, run in CI.
+"""Checks behind the reported metrics: foreground mIoU/mDice against an independent confusion matrix,
+exact cases (perfect prediction, WBC gray levels, Hadamard orthogonality) and the parameter counts.
 
-Covered:
-  - foreground mIoU/mDice aggregation vs an independent confusion matrix (differential),
-  - the exact known answers (perfect prediction → 1, WBC gray-map, Hadamard orthogonality),
-  - the released per-architecture parameter counts (contract layer).
-Run:  pytest test/ -v   (needs the full-deps env; src.models pulls torch/kornia/tensorboard).
+Run:  pytest test/ -v   (needs the full environment; src.models imports torch, kornia and tensorboard)
 """
 import os
 
@@ -18,8 +14,7 @@ from src.utils.ghost_patterns import get_hadamard_matrix
 
 
 def test_fg_metric_matches_independent_reference():
-    """Shipped fg mIoU/mDice must equal an independent numpy confusion-matrix
-    computation on random inputs — guards against wrong class-averaging / bg inclusion."""
+    """fg mIoU/mDice equal an independent numpy confusion-matrix computation on random inputs."""
     rng = np.random.default_rng(0)
     for _ in range(20):
         C = int(rng.integers(2, 4))
@@ -36,7 +31,7 @@ def test_fg_metric_matches_independent_reference():
 
 
 def test_identical_prediction_is_perfect():
-    """A perfect prediction must score fg mIoU = fg mDice = 1 (metric zero/one point)."""
+    """A perfect prediction scores fg mIoU = fg mDice = 1."""
     rng = np.random.default_rng(1)
     gt = rng.integers(0, 3, size=(2, 24, 24))
     m = batch_segmentation_metrics(gt.copy(), gt.copy(), num_classes=3)
@@ -45,35 +40,28 @@ def test_identical_prediction_is_perfect():
 
 
 def test_wbc_canonical_gray_map():
-    """WBC mask labels come from nearest-canonical gray levels. Clean 0/128/255 → 0/1/2;
-    stray values below 128 snap to background, never displacing the real cytoplasm(128)/nucleus(255).
-
-    Imports the mapper from specific_datasets.py rather than re-implementing it, so a change to
-    the source mapping fails here.
-    """
+    """Gray levels 0/128/255 give classes 0/1/2; stray values below 128 snap to background."""
     assert canonical_gray_map([0, 128, 255], 3).tolist() == [0, 1, 2]
     d = canonical_gray_map([0, 2, 7, 25, 128, 255], 3)   # Dataset2/034-style stray noise
     assert d[4] == 1 and d[5] == 2 and d[1:4].tolist() == [0, 0, 0]
-    # a rank-of-unique mapping would send the 6 distinct values to 0..5
+    # ranking the 6 distinct values would give 0..5
     assert d.tolist() != [0, 1, 2, 3, 4, 5]
 
 
 def test_hadamard_rows_orthogonal_exact():
-    """The first-M natural-order Hadamard rows are ±1 and orthogonal, so the
-    Gram matrix is exactly N_cols * I (integer, zero eps) — the sensing operator is well-posed."""
+    """The first M natural-order Hadamard rows are +/-1 and orthogonal: the Gram matrix is N_cols * I."""
     N, M = 128 * 128, 512
     H = get_hadamard_matrix(N, M).astype(np.float64)
     assert np.abs(H @ H.T - N * np.eye(M)).max() == 0.0
 
 
 @pytest.mark.parametrize("cfg,claim,tol", [
-    ("rev_carvana_tpls", 36.8, 0.15),          # STSF (GRUUNetPP) — 36.8481M, the main model
+    ("rev_carvana_tpls", 36.8, 0.15),  # STSF (GRUUNetPP), 36.8481M
     ("rev_carvana_fcn", 30.2, 0.15),           # SPIFS (FCNUNetPP)
     ("rev_carvana_traditional", 29.4, 0.15),   # U-Net++ (BaselineUNetPP)
 ])
 def test_param_counts_match_release(cfg, claim, tol):
-    """Each architecture instantiated from its shipped config must have the
-    reported parameter count (contract layer, pins model capacity)."""
+    """Each architecture built from its shipped config has the reported parameter count."""
     import yaml
     import src.models as models
     p = os.path.join(os.path.dirname(__file__), "..", "configs", "experiments", cfg + ".yaml")

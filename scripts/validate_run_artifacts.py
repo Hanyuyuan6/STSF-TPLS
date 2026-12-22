@@ -1,4 +1,4 @@
-"""Strictly validate run_all outputs and publish a SHA-256 manifest."""
+"""Validate the run_all outputs and write a SHA-256 manifest."""
 
 import argparse
 import hashlib

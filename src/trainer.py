@@ -34,14 +34,14 @@ class SegmentationTrainer:
             raise ValueError("training.max_steps_per_epoch must be a positive integer")
         self.num_classes = int(config['data']['classes'])
         self.input_type = getattr(model, 'input_type', 'bucket')
-        # bucket_on_gpu: compute the bucket in batch on the GPU (speeds up carvana; augmentation -> it must be recomputed every epoch -> put it on the GPU)
+        # bucket_on_gpu: buckets are computed in batches on the GPU, since augmentation changes them every epoch
         self.bucket_on_gpu = bool(config['data'].get('bucket_on_gpu', False)) and self.input_type == 'bucket'
         self.phi = None
         if self.bucket_on_gpu:
             from src.utils.bucket import build_phi
             self.phi = build_phi(config['data']['img_size'], config['data']['bucket_size'], self.device,
                                  perm_seed=config['data'].get('perm_seed'))
-        # measurement-domain training noise (optional train-noisy variant; default None = off). Injected in the training step only, validation stays clean.
+        # measurement noise for the train-noisy variant, in training steps only (None = off)
         self.train_bucket_snr_db = config['data'].get('bucket_noise_snr_db')
 
         loss_cfg = config['training']['loss']
@@ -262,7 +262,7 @@ class SegmentationTrainer:
         elif self.bucket_on_gpu:
             from src.utils.bucket import compute_bucket_gpu
             snr = self.train_bucket_snr_db if noisy else None
-            x = compute_bucket_gpu(image, self.phi, noise_snr_db=snr)  # computed on the GPU (outside autocast, fp32, matching the CPU path)
+            x = compute_bucket_gpu(image, self.phi, noise_snr_db=snr)  # outside autocast, in fp32 as on the CPU path
         else:
             x = batch['bucket'].to(self.device).float()
         return x, image, mask
@@ -450,7 +450,6 @@ class SegmentationTrainer:
                 if output.get('aux_recon') is not None:
                     imgs['val/aux_recon'] = output['aux_recon'][:num_show]
 
-                # pass the num_classes argument, used for the label scaling
                 self.tb.log_images(imgs, step=epoch, num_classes=self.num_classes)
 
         P = torch.cat(preds, 0).numpy()

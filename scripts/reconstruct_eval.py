@@ -38,7 +38,7 @@ def _nested(config, path):
 
 
 def validate_checkpoint_config(external_config, checkpoint_config):
-    """Reject a checkpoint/config pairing that could silently relabel an evaluation."""
+    """Raise if the config does not match the one stored in the checkpoint."""
     mismatches = []
     for path in _CHECKPOINT_CONFIG_FIELDS:
         try:
@@ -57,7 +57,7 @@ def validate_checkpoint_config(external_config, checkpoint_config):
 
 
 def to_uint8_gray(array_01):
-    """Input a float array (0~1), output a uint8 grayscale image"""
+    """float [0,1] -> uint8 grayscale"""
     arr = np.clip(array_01, 0.0, 1.0)
     return (arr * 255.0 + 0.5).astype(np.uint8)
 
@@ -70,7 +70,6 @@ def save_single_images(gt_imgs, rec_imgs, seg_gts, seg_preds, save_dir, prefix="
         Image.fromarray(to_uint8_gray(gt_imgs[i])).save(os.path.join(save_dir, f'GT_{i + 1}.png'))
         Image.fromarray(to_uint8_gray(rec_imgs[i])).save(os.path.join(save_dir, f'{prefix}_{i + 1}.png'))
 
-        # apply the visualization scaling
         gt_mask_vis = (seg_gts[i] * vis_scale).astype(np.uint8)
         pred_mask_vis = (seg_preds[i] * vis_scale).astype(np.uint8)
 
@@ -81,7 +80,7 @@ def save_single_images(gt_imgs, rec_imgs, seg_gts, seg_preds, save_dir, prefix="
 
 
 def ensure_dirs(root):
-    """Make sure the directory structure for the results exists"""
+    """Create the result folders."""
     (root / 'image').mkdir(parents=True, exist_ok=True)
     (root / 'recon').mkdir(parents=True, exist_ok=True)
     (root / 'mask').mkdir(parents=True, exist_ok=True)
@@ -89,10 +88,9 @@ def ensure_dirs(root):
 
 
 def save_batch_all(image_bchw, recon_bchw, mask_bhw, pred_bhw, root_dir, start_idx, num_classes):
-    """Save every source image, reconstruction, mask and prediction of one batch; handles binary and multi-class"""
+    """Save the images, reconstructions, masks and predictions of one batch."""
     B = image_bchw.shape[0]
 
-    # compute the visualization scaling factor
     if num_classes > 1:
         vis_scale = 255.0 / (num_classes - 1)
     else:
@@ -105,7 +103,6 @@ def save_batch_all(image_bchw, recon_bchw, mask_bhw, pred_bhw, root_dir, start_i
         rec_hw = recon_bchw[i, 0] if recon_bchw.ndim == 4 and recon_bchw.shape[1] == 1 else np.squeeze(recon_bchw[i])
         Image.fromarray(to_uint8_gray(rec_hw)).save(root_dir / 'recon' / f'recon_{start_idx + i:06d}.png')
 
-        # apply the visualization scaling
         m_u8 = (mask_bhw[i] * vis_scale).astype(np.uint8)
         Image.fromarray(m_u8, mode='L').save(root_dir / 'mask' / f'mask_{start_idx + i:06d}.png')
 

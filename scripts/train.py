@@ -14,20 +14,19 @@ import src.losses as losses
 from src.trainer import SegmentationTrainer
 from src.utils.model_validator import validate_model_architecture
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")  # configure the log format and set the level to INFO
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 
 def _str_to_number(v):
-    """Try to convert a string to int or float; return the original value on failure"""
+    """Convert a numeric string to int or float; return anything else unchanged."""
     if isinstance(v, str):
-        s = v.strip()   # strip the leading/trailing whitespace
-        # check whether it is an integer (negatives included)
+        s = v.strip()
         if s.lstrip('-').isdigit():
             try:
-                return int(s)   # convert to int
+                return int(s)
             except Exception:
                 pass
         try:
-            return float(s)     # convert to float
+            return float(s)
         except Exception:
             return v
     return v
@@ -41,16 +40,16 @@ def _map_numbers(obj):
     return _str_to_number(obj)
 
 def main(args):
-    seed_everything(args.seed)  # fix the random seed so the experiment is reproducible
+    seed_everything(args.seed)
 
-    cfg = load_config(args.config)  # load the config file
+    cfg = load_config(args.config)
 
     if args.dataset:
-        cfg['data']['dataset'] = args.dataset  # command line overrides the dataset name
+        cfg['data']['dataset'] = args.dataset
     if args.epochs:
-        cfg['training']['epochs'] = args.epochs  # command line overrides the number of epochs
+        cfg['training']['epochs'] = args.epochs
     if args.batch_size:
-        cfg['training']['batch_size'] = args.batch_size  # command line overrides the batch size
+        cfg['training']['batch_size'] = args.batch_size
     if args.max_steps_per_epoch is not None:
         cfg['training']['max_steps_per_epoch'] = args.max_steps_per_epoch
     if args.refuse_existing_output:
@@ -70,19 +69,16 @@ def main(args):
     elif args.gradient_stepwise_schedule:
         raise ValueError("--gradient_stepwise_schedule requires --gradient_diagnostics_jsonl")
 
-    # one checkpoint directory per seed, so several seeds do not overwrite each other
+    # one checkpoint directory per seed
     cfg['training']['experiment_name'] = f"{cfg['training']['experiment_name']}_s{args.seed}"
     if args.run_label:
         cfg['training']['experiment_name'] += f"_{run_label}"
 
-    # bucket_on_gpu: move the bucket matmul to the GPU (trainer computes it on the fly), dataset skips the CPU-side computation (carvana speedup)
+    # bucket_on_gpu: the trainer computes the buckets, so the dataset skips them
     bucket_on_gpu = bool(cfg['data'].get('bucket_on_gpu', False))
 
-    # perm_seed (acquisition-order ablation) and bucket_noise_snr_db (training noise) are read from
-    # the config by the trainer, i.e. on the GPU bucket path only -- the CPU dataset accepts both as
-    # constructor arguments that nothing here passes. Running such a config with bucket_on_gpu=false
-    # would therefore train without the permutation or the noise and report it as if it had them,
-    # so such a config is refused.
+    # perm_seed and bucket_noise_snr_db are applied by the trainer on the GPU bucket path only.
+    # With bucket_on_gpu=false they would be ignored, so such a config is refused.
     if not bucket_on_gpu:
         ignored = [k for k in ('perm_seed', 'bucket_noise_snr_db') if cfg['data'].get(k) is not None]
         if ignored:
@@ -96,15 +92,15 @@ def main(args):
     aug_train = build_transforms(
         cfg.get('augmentation', {}).get('train', {}),
         cfg['data']['img_size']
-    ) if cfg.get('augmentation', {}).get('train', {}).get('enable', False) else None  # training-set augmentation pipeline, or None
+    ) if cfg.get('augmentation', {}).get('train', {}).get('enable', False) else None
 
     aug_val = build_transforms(
         cfg.get('augmentation', {}).get('val', {}),
         cfg['data']['img_size']
-    ) if cfg.get('augmentation', {}).get('val', {}).get('enable', False) else None  # val-set augmentation pipeline, or None
+    ) if cfg.get('augmentation', {}).get('val', {}).get('enable', False) else None
 
     from pathlib import Path
-    base_root = str(Path(cfg['data']['train_dir']).parent)  # take the parent of the train directory as the data root
+    base_root = str(Path(cfg['data']['train_dir']).parent)  # the data root is the parent of the train directory
 
     logging.info(f"Creating dataset: {cfg['data']['dataset']}")
     require_reconstruction_manifest = bool(
@@ -124,7 +120,7 @@ def main(args):
         transform=None,
         compute_bucket=not bucket_on_gpu,
         require_reconstruction_manifest=require_reconstruction_manifest,
-    )  # build the training dataset object
+    )
 
     val_set = get_dataset(
         cfg['data']['dataset'],
@@ -138,10 +134,10 @@ def main(args):
         transform=None,
         compute_bucket=not bucket_on_gpu,
         require_reconstruction_manifest=require_reconstruction_manifest,
-    )  # build the validation dataset object
+    )
 
     g = torch.Generator()
-    g.manual_seed(args.seed)  # fix the DataLoader shuffle order; together with seed_worker this makes it reproducible
+    g.manual_seed(args.seed)  # with seed_worker, makes the shuffle order reproducible
 
     train_loader = DataLoader(
         train_set,
@@ -153,7 +149,7 @@ def main(args):
         persistent_workers=cfg['data']['num_workers'] > 0,
         worker_init_fn=seed_worker,
         generator=g
-    )  # training data loader: multi-worker, shuffled, drops the trailing samples that do not fill a batch
+    )
 
     val_loader = DataLoader(
         val_set,
@@ -162,16 +158,16 @@ def main(args):
         num_workers=cfg['data']['num_workers'],
         pin_memory=True,
         persistent_workers=cfg['data']['num_workers'] > 0
-    )  # validation data loader: no shuffling, multi-worker with pinned memory
+    )
 
     logging.info(f"Train samples: {len(train_set)}")
     logging.info(f"Val samples: {len(val_set)}")
 
-    device = torch.device(cfg['training']['device'] if torch.cuda.is_available() else 'cpu')  # select the training device
+    device = torch.device(cfg['training']['device'] if torch.cuda.is_available() else 'cpu')
     logging.info(f"Using device: {device}")
 
     Model = getattr(models, cfg['model']['name'])
-    model = Model(**cfg['model']['params']).to(device)  # instantiate the model and move it onto the device
+    model = Model(**cfg['model']['params']).to(device)
 
     logging.info("Validating model architecture...")
     is_valid, msg = validate_model_architecture(
@@ -180,7 +176,7 @@ def main(args):
         cfg['data']['img_size'],
         cfg['data']['classes'],
         device
-    )  # validate the model input/output shapes
+    )
 
     if not is_valid:
         logging.error(f"Model validation failed: {msg}")
@@ -190,11 +186,11 @@ def main(args):
 
     seg_cfg = cfg['training']['loss']['seg']
     SegLoss = getattr(losses, seg_cfg['name'])
-    seg_criterion = SegLoss(**seg_cfg['params'])  # load the segmentation loss
+    seg_criterion = SegLoss(**seg_cfg['params'])
 
     aux_cfg = cfg['training']['loss']['aux_recon']
     AuxLoss = getattr(losses, aux_cfg['name'])
-    aux_criterion = AuxLoss(**aux_cfg['params'])  # load the auxiliary reconstruction loss
+    aux_criterion = AuxLoss(**aux_cfg['params'])
 
     lr = cfg['training'].get('learning_rate', 5e-4)
     wd = cfg['training'].get('weight_decay', 0.0)
@@ -205,9 +201,9 @@ def main(args):
     try:
         wd = float(wd)
     except Exception:
-        raise ValueError(f"weight_decay must be numeric, got: {wd} (type: {type(wd)})")  # validate the learning rate and weight decay
+        raise ValueError(f"weight_decay must be numeric, got: {wd} (type: {type(wd)})")
 
-    opt_params = _map_numbers(cfg['training'].get('optimizer_params', {}) or {})  # parse the extra optimizer parameters
+    opt_params = _map_numbers(cfg['training'].get('optimizer_params', {}) or {})
 
     Optim = getattr(torch.optim, cfg['training']['optimizer'])
     optimizer = Optim(
@@ -215,18 +211,18 @@ def main(args):
         lr=lr,
         weight_decay=wd,
         **opt_params
-    )  # instantiate the optimizer
+    )
 
     Schd = getattr(torch.optim.lr_scheduler, cfg['training']['scheduler'])
     schd_params = _map_numbers(cfg['training'].get('scheduler_params', {}) or {})
-    scheduler = Schd(optimizer, **schd_params)  # instantiate the learning-rate scheduler
+    scheduler = Schd(optimizer, **schd_params)
 
     trainer = SegmentationTrainer(
         model, optimizer, seg_criterion, aux_criterion,
         train_loader, val_loader, scheduler, device, cfg
-    )  # build the trainer object
+    )
 
-    trainer.train()  # start training
+    trainer.train()
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description="Single-pixel (Hadamard) semantic segmentation training")

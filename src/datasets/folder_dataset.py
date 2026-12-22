@@ -37,14 +37,14 @@ class FolderSegDataset(BaseSegmentationDataset):
             mask_found = False
 
             for ext in mask_extensions:
-                # rule 1: the mask file has the same name as the image, only the extension differs
+                # same name as the image, other extension
                 msk_path = msk_dir / (img_path.stem + ext)
                 if msk_path.exists():
                     pairs.append((img_path, msk_path))
                     mask_found = True
                     break
 
-                # rule 2: the mask file name carries a "_mask" suffix
+                # or the image name plus "_mask"
                 msk_path = msk_dir / (img_path.stem + '_mask' + ext)
                 if msk_path.exists():
                     pairs.append((img_path, msk_path))

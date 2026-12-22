@@ -20,14 +20,14 @@ class BaseSegmentationDataset(Dataset, ABC):
                  require_reconstruction_manifest=False):
         self.root_dir = Path(root_dir)
         self.mode = mode  # split: train, val, test, ...
-        self.bucket_size = bucket_size  # length of the bucket signal
-        self.img_size = img_size  # image size (square, width == height)
+        self.bucket_size = bucket_size
+        self.img_size = img_size  # square images
         self.num_classes = num_classes
         self.preload = preload
         self.augmentation = augmentation
         self.transform = transform
-        self.compute_bucket = compute_bucket  # False = the bucket is computed in batch on the GPU by trainer/eval (speeds up carvana)
-        self.perm_seed = perm_seed  # acquisition-order ablation: when not None, the rows of Φ get a fixed seeded permutation (same source as the GPU path, so the two agree)
+        self.compute_bucket = compute_bucket  # False: the trainer/evaluator computes the bucket on the GPU
+        self.perm_seed = perm_seed  # fixed row permutation of Phi (acquisition-order ablation)
         self.bucket_noise_snr_db = bucket_noise_snr_db  # measurement-domain noise (CPU path; None = off)
 
         if num_workers is None:
@@ -46,7 +46,7 @@ class BaseSegmentationDataset(Dataset, ABC):
         if len(self.samples) == 0:
             raise RuntimeError(f"No sample found: {self.root_dir}")
 
-        # build the Hadamard matrix; with compute_bucket=False (bucket_on_gpu) no patterns are needed, which saves the large CPU matrix product and the shared memory
+        # no patterns needed when the bucket is computed on the GPU
         self.patterns = None
         self.patterns_tensor = None
         self.use_shared_memory = False
@@ -59,7 +59,7 @@ class BaseSegmentationDataset(Dataset, ABC):
                 except Exception:
                     pass
 
-        self.cache = None  # sample cache, holds the images and masks when preloading
+        self.cache = None
         if self.preload:
             logging.info(f"Preloading {len(self.samples)} {self.mode} samples...")
             self._preload_samples()
@@ -78,17 +78,16 @@ class BaseSegmentationDataset(Dataset, ABC):
 
     @abstractmethod
     def _scan_samples(self):
-        pass  # implemented by the subclass: scan the list of sample files
+        pass
 
     @abstractmethod
     def _load_pair(self, idx):
-        pass  # implemented by the subclass: load one image-mask pair
+        pass
 
     def __len__(self):
         return len(self.samples)
 
     def __getitem__(self, idx):
-        # load from the cache first (when preloaded and the cache entry is valid)
         if self.cache is not None and self.cache[idx] is not None:
             img_pil, msk_pil = self.cache[idx]
             img_pil = img_pil.copy()  # copy, so later edits cannot reach the cache
@@ -98,19 +97,16 @@ class BaseSegmentationDataset(Dataset, ABC):
             img_pil = img_pil.resize((self.img_size, self.img_size), Image.Resampling.LANCZOS)
             msk_pil = msk_pil.resize((self.img_size, self.img_size), Image.Resampling.NEAREST)
 
-        # apply data augmentation in train mode
         if self.augmentation is not None and self.mode == 'train':
             img_pil, msk_pil = self.augmentation(img_pil, msk_pil)
 
-        # convert to numpy arrays, normalize the image pixels to [0,1]
         img_np = np.array(img_pil, dtype=np.float32) / 255.0
         mask_np = np.array(msk_pil)
 
-        # if the mask has several channels, keep the first one
         if mask_np.ndim > 2:
             mask_np = mask_np[..., 0]
 
-        # handle the labels: binarize for a single class, clip to the class range for several classes
+        # binary: threshold; multi-class: clip to the class range
         if self.num_classes == 1:
             mask_np = (mask_np > 127).astype(np.int64)
         else:
@@ -121,7 +117,6 @@ class BaseSegmentationDataset(Dataset, ABC):
             else:
                 mask_np = mask_np.astype(np.int64)
 
-        # build the sample: image/mask/index are always there; the bucket is computed on the CPU by default, and with compute_bucket=False the GPU side computes it (skipped here)
         sample = {
             'image': img_np[None, ...].astype(np.float32),  # (1,H,W) float32, [0,1]
             'mask': mask_np.astype(np.int64),
@@ -133,11 +128,9 @@ class BaseSegmentationDataset(Dataset, ABC):
             else:
                 bucket_raw = self.patterns @ img_np.reshape(-1)
             if self.bucket_noise_snr_db is not None:
-                # measurement-domain Gaussian noise (the additive measurement-noise term), calibrated on the signal standard deviation: sigma = std(ref)*10^(-SNR/20)
-                # this CPU branch is not the path the shipped configs use: they all set
-                # bucket_on_gpu=true, so training noise is injected by src/utils/bucket.py instead, and
-                # `bucket_noise_ref` is never assigned by any config or script — the reference below is
-                # therefore always the full bucket. Assign the attribute yourself to get the 'ac' behaviour.
+                # Gaussian measurement noise, sigma = std(ref)*10^(-SNR/20). The shipped configs use
+                # bucket_on_gpu=true and get their noise from src/utils/bucket.py; on this CPU path the
+                # reference is the full bucket unless `bucket_noise_ref` is set to 'ac'.
                 ref = bucket_raw[1:] if getattr(self, 'bucket_noise_ref', 'full') == 'ac' else bucket_raw
                 sigma = float(ref.std()) * (10.0 ** (-float(self.bucket_noise_snr_db) / 20.0))
                 bucket_raw = (bucket_raw + np.random.normal(0.0, sigma, bucket_raw.shape)).astype(np.float32)
@@ -145,7 +138,6 @@ class BaseSegmentationDataset(Dataset, ABC):
             sample['bucket'] = bucket_norm.astype(np.float32)
             sample['bucket_raw'] = bucket_raw.astype(np.float32)
 
-        # apply the extra transform to the sample dict if there is one
         if self.transform:
             sample = self.transform(sample)
 
@@ -153,7 +145,7 @@ class BaseSegmentationDataset(Dataset, ABC):
 
     def validate(self):
         errors = []
-        # only validate the first 10 samples, so this stays cheap
+        # the first 10 samples are enough
         for i in range(min(10, len(self.samples))):
             try:
                 sample = self[i]

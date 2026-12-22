@@ -1,4 +1,4 @@
-"""BaselineUNetPP - conventional-pipeline baseline model"""
+"""Baseline of the conventional pipeline (BaselineUNetPP)."""
 
 import torch.nn as nn
 import torch.nn.functional as F
@@ -7,10 +7,7 @@ from .unetpp_blocks import UNetPP
 
 
 class BaselineUNetPP(BaseSegmentationModel):
-    """
-    Conventional-pipeline baseline: feed the reconstructed image straight into segmentation
-    Used to assess how well the conventional reconstruction + segmentation pipeline performs
-    """
+    """Segments the reconstructed image with a plain UNet++."""
 
     input_type = 'image'
 
@@ -20,38 +17,31 @@ class BaselineUNetPP(BaseSegmentationModel):
                  in_ch=1,
                  bilinear=True,
                  # use_se / use_cbam / use_aspp / droppath_prob from the ta_* and rev_*_traditional configs
-                 # land in **kwargs; this model hardcodes them off below, the same values the configs set
-                 # (they are used in GRUUNetPP / LiftUNetPP).
-                 **kwargs):  # ignore the remaining arguments
+                 # land in **kwargs; this model keeps them off, as the configs do.
+                 **kwargs):
         super().__init__(img_size, classes)
 
-        # a simple input adaptation layer
+        # input adaptation
         self.stem = nn.Sequential(
             nn.Conv2d(in_ch, 64, 3, 1, 1),
             nn.BatchNorm2d(64),
             nn.ReLU(inplace=True)
         )
 
-        # the UNet++ body (without any of the advanced modules)
+        # plain UNet++
         self.head = UNetPP(
             in_ch=64,
             base=64,
             num_classes=classes,
             bilinear=bilinear,
-            use_se=False,  # the baseline model uses no SE
-            use_cbam=False,  # the baseline model uses no CBAM
-            use_aspp=False,  # the baseline model uses no ASPP
-            droppath_prob=0  # the baseline model uses no DropPath
+            use_se=False,
+            use_cbam=False,
+            use_aspp=False,
+            droppath_prob=0
         )
 
     def forward(self, image):
-        """
-        Forward pass
-        Args:
-            image: (B, 1, H, W) the reconstructed image
-        Returns:
-            dict: contains 'logits' and 'aux_recon' (None)
-        """
+        """(B, 1, H, W) reconstructed image -> {'logits': ..., 'aux_recon': None}"""
         x = self.stem(image)
         logits = self.head(x)
 

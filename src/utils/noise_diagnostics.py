@@ -20,7 +20,7 @@ def _minmax_rows(array: np.ndarray, ranges: np.ndarray) -> np.ndarray:
 
 
 def _uint8_roundtrip(array: np.ndarray) -> np.ndarray:
-    """Match the deployed grayscale PNG conversion and reload in [0, 1]."""
+    """Round-trip through the 8-bit grayscale PNG used by the TA pipeline, back to [0, 1]."""
     return np.floor(np.clip(array, 0.0, 1.0) * 255.0 + 0.5) / 255.0
 
 
