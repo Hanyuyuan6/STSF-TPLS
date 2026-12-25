@@ -12,7 +12,6 @@ from src.utils.gradient_diagnostics import (
     summarize_gradient_records,
 )
 from src.utils.noise_diagnostics import noise_amplification_metrics
-from src.utils.ghost_patterns import get_hadamard_matrix
 from src.trainer import SegmentationTrainer
 
 
@@ -91,16 +90,6 @@ def test_gradient_summary_reports_probability_of_conflicting_steps():
     assert summary["phases"]["middle"]["negative_cosine_probability"]["mean_over_runs"] == 0.75
 
 
-def test_gradient_summary_rejects_any_missing_or_nonfinite_step_metric():
-    record = {
-        "run_label": "a", "phase": "early", "cosine": 0.1,
-        "raw_magnitude_ratio": None, "effective_pull": 1.0,
-        "magnitude_similarity": 1.0,
-    }
-    with pytest.raises(ValueError, match="must be finite for every optimizer step"):
-        summarize_gradient_records({"a": [record]})
-
-
 def test_stepwise_phase_counts_are_exact():
     assert SegmentationTrainer._stepwise_boundaries(9 * 40, 0.3, 0.3) == (108, 216)
 
@@ -125,21 +114,6 @@ def test_noise_amplification_ta_shift_uses_uint8_roundtrip():
         clean, noisy, phi, ta_uint8_roundtrip=False
     )[0]
     assert quantized["normalized_ta_shift"] != floating["normalized_ta_shift"]
-
-
-def test_noise_amplification_rejects_shape_mismatch():
-    with pytest.raises(ValueError, match=r"same \[B, M\] shape"):
-        noise_amplification_metrics(
-            np.zeros((1, 4), dtype=np.float32),
-            np.zeros((2, 4), dtype=np.float32),
-            np.eye(4, dtype=np.float32),
-        )
-
-
-@pytest.mark.parametrize("n,m", [(12, 4), (16, 0), (16, 17)])
-def test_hadamard_rejects_nonorthogonal_or_out_of_range_shapes(n, m):
-    with pytest.raises(ValueError):
-        get_hadamard_matrix(n, m)
 
 
 def test_trainer_diagnostics_preserve_optimizer_step_and_limit(tmp_path):

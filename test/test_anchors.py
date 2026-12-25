@@ -1,15 +1,19 @@
 """Checks behind the reported metrics: foreground mIoU/mDice against an independent confusion matrix,
-exact cases (perfect prediction, WBC gray levels, Hadamard orthogonality) and the parameter counts.
+exact cases (perfect prediction, WBC gray levels, Hadamard orthogonality), the parameter counts, the loss
+schedule, and the vehicle-disjoint split.
 
 Run:  pytest test/ -v   (needs the full environment; src.models imports torch, kornia and tensorboard)
 """
 import os
+from pathlib import Path
 
 import numpy as np
 import pytest
 
+from scripts.prepare_seg_datasets import SegmentationDatasetPreparer
 from src.datasets.specific_datasets import canonical_gray_map
 from src.metrics.segmentation_metrics import batch_segmentation_metrics
+from src.trainer import SegmentationTrainer
 from src.utils.ghost_patterns import get_hadamard_matrix
 
 
@@ -69,3 +73,45 @@ def test_param_counts_match_release(cfg, claim, tol):
     model = getattr(models, c["model"]["name"])(**c["model"]["params"])
     n = sum(pp.numel() for pp in model.parameters()) / 1e6
     assert abs(n - claim) <= tol, f"{cfg}={n:.2f}M expected {claim}±{tol}"
+
+
+def test_tpls_adaptive_schedule_boundaries():
+    trainer = SegmentationTrainer.__new__(SegmentationTrainer)
+    trainer.use_adaptive = True
+    trainer.base_seg_weight = 2.0
+    trainer.base_aux_weight = 3.0
+    trainer.stage1_epochs = 2
+    trainer.stage2_epochs = 3
+    trainer.stage1_weights = (0.1, 0.9)
+    trainer.stage2_weights = (0.5, 0.5)
+    trainer.stage3_weights = (0.9, 0.1)
+
+    assert trainer._get_adaptive_weights(1) == pytest.approx((0.2, 2.7))
+    assert trainer._get_adaptive_weights(2) == pytest.approx((0.2, 2.7))
+    assert trainer._get_adaptive_weights(3) == pytest.approx((1.0, 1.5))
+    assert trainer._get_adaptive_weights(5) == pytest.approx((1.0, 1.5))
+    assert trainer._get_adaptive_weights(6) == pytest.approx((1.8, 0.3))
+
+
+def _car_ids(items):
+    return {image.stem.rsplit('_', 1)[0] for image, _ in items}
+
+
+def test_grouped_split_is_deterministic_and_car_disjoint():
+    pairs = []
+    for car in range(12):
+        for view in range(2):
+            image = Path(f'car{car:02d}_{view:02d}.jpg')
+            pairs.append((image, Path(f'car{car:02d}_{view:02d}_mask.gif')))
+    preparer = SegmentationDatasetPreparer.__new__(SegmentationDatasetPreparer)
+
+    first = preparer._grouped_three_way_split(
+        pairs, val_ratio=0.2, test_ratio=0.2, group_by='carid', seed=42)
+    second = preparer._grouped_three_way_split(
+        pairs, val_ratio=0.2, test_ratio=0.2, group_by='carid', seed=42)
+    assert first == second
+    train_ids, val_ids, test_ids = map(_car_ids, first)
+    assert train_ids.isdisjoint(val_ids)
+    assert train_ids.isdisjoint(test_ids)
+    assert val_ids.isdisjoint(test_ids)
+    assert sum(map(len, first)) == len(pairs)

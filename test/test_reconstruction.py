@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""ADMM-L1 reconstruction against an independent solver.
+"""Reconstruction baselines against independent references: ADMM-L1, the direct inverse transform and the patterns.
 
 `admm_l1_recon` (src/reconstruction/cs.py) is the paper's off-the-shelf CS reconstruction
 baseline (recon_dump.py --method cs; l1=0.01, rho=1.0, steps=100). This compares it with
@@ -17,10 +17,13 @@ skips the L1 soft-threshold (corr = 0.946).
 import warnings
 
 import numpy as np
+import pytest
+from scipy.linalg import hadamard
 from sklearn.linear_model import Lasso
 from sklearn.exceptions import ConvergenceWarning
 
 from src.reconstruction.cs import admm_l1_recon, dct_2d_matrix
+from src.reconstruction.gi import trad_gi_recon
 from src.utils.ghost_patterns import get_hadamard_matrix
 
 
@@ -53,3 +56,32 @@ def test_admm_l1_matches_independent_lasso():
     assert rec.min() >= 0.0 and rec.max() <= 1.0 + 1e-5, "output is min-max normalised to [0,1]"
     assert _corr(rec, img_ref) > 0.99, \
         f"admm disagrees with the independent Lasso reference (corr={_corr(rec, img_ref):.4f})"
+
+
+@pytest.mark.parametrize('N,M', [(8, 3), (8, 8), (16, 5), (32, 9)])
+def test_hadamard_rectangle_matches_scipy_prefix(N, M):
+    order = 1 << (max(N, M) - 1).bit_length()
+    expected = hadamard(order, dtype=np.int8)[:M, :N].astype(np.float32)
+    actual = get_hadamard_matrix(N, M)
+    assert actual.shape == (M, N)
+    np.testing.assert_array_equal(actual, expected)
+
+
+def test_gi_direct_acquired_rows_matches_old_zero_padded_reference():
+    img_size, M, batch = 4, 5, 3
+    N = img_size * img_size
+    rng = np.random.default_rng(4)
+    buckets = rng.normal(size=(batch, M)).astype(np.float32)
+    patterns = get_hadamard_matrix(N, M)
+
+    old_buckets = np.zeros((batch, N), dtype=np.float32)
+    old_buckets[:, :M] = buckets
+    reference = (old_buckets @ hadamard(N).astype(np.float32)).reshape(
+        batch, img_size, img_size)
+    reference -= reference.mean(axis=(1, 2), keepdims=True)
+    reference = ((reference - reference.min(axis=(1, 2), keepdims=True)) /
+                 (reference.max(axis=(1, 2), keepdims=True)
+                  - reference.min(axis=(1, 2), keepdims=True) + 1e-8))
+
+    actual = trad_gi_recon(patterns, buckets, img_size, device='cpu')[:, 0]
+    np.testing.assert_allclose(actual, reference, rtol=0, atol=1e-6)
