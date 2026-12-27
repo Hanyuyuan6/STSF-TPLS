@@ -2,7 +2,7 @@
 
 `compute_bucket_gpu` is compared with an independent implementation of the formula in its docstring.
 
-Run:  pytest test/ -v          (CPU only; the GPU test needs CUDA)
+Run:  pytest tests/ -v          (CPU only; the GPU test needs CUDA)
 """
 import numpy as np
 import pytest

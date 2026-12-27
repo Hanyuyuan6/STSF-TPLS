@@ -39,11 +39,11 @@ jobs:
       - name: Show versions
         run: python -c "import torch, numpy; print('torch', torch.__version__, '| numpy', numpy.__version__)"
 
-      - name: Run anchor suite
-        run: python -m pytest test/ -v
+      - name: Run the tests
+        run: python -m pytest tests/ -v
         env:
           PYTHONPATH: ${{ github.workspace }}
 
-      - name: Validate Bash orchestrator syntax
+      - name: Check the syntax of run_all.sh
         if: runner.os == 'Linux'
         run: bash -n scripts/run_all.sh

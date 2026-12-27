@@ -38,7 +38,7 @@ from src.utils.reconstruction_manifest import (
     validate_reconstruction_manifest,
 )
 
-# dataset metadata, matching configs/experiments/rev_*_traditional.yaml
+# dataset metadata, matching rev_*_traditional
 DATASET_META = {
     'carvana': {'root': 'data_rev/carvana', 'classes': 1},
     'wbc':     {'root': 'data_rev/wbc',     'classes': 3},
@@ -184,7 +184,7 @@ def main():
     parser.add_argument('--method', required=True, choices=['hsi', 'cs'])
     parser.add_argument('--out_root', default='data_recon', help='output root directory (default data_recon)')
     parser.add_argument('--data_root', default=None,
-                        help='source data root (default data_rev/<dataset>, matching rev_*_traditional.yaml)')
+                        help='source data root (default data_rev/<dataset>, matching rev_*_traditional)')
     parser.add_argument('--bucket_size', type=int, default=512, help='M (default 512 = 3.13%% @128x128)')
     parser.add_argument('--img_size', type=int, default=128)
     parser.add_argument('--limit', type=int, default=0, help='process only the first N images of the split (0=all; for a dry run)')

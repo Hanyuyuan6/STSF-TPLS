@@ -1,105 +1,101 @@
-"""End-to-end inference latency per sequence: image-free (STSF, SPIFS) vs
-reconstruct-then-segment (HSI/GI, ADMM-L1).
+"""Inference time of one measurement sequence (batch 1, warm-up, CUDA-synchronized).
 
-Batch size 1, RTX 4090, CUDA-synchronized. The operators (Hadamard matrix, DCT basis, ADMM inverse) are
-loaded onto the GPU once and not timed. The models are randomly initialized, so no checkpoint is needed.
-
-Run:  PYTHONPATH=. python scripts/bench_latency.py   (from the repo root)
+  python -m scripts.bench_latency
+      STSF and SPIFS against reconstructing first (HSI, ADMM-L1), end to end. Random weights, needs a GPU.
+      The Hadamard matrix, the DCT basis and the ADMM inverse are loaded once and not timed.
+  python -m scripts.bench_latency --ckpt checkpoints/rev_carvana_tpls_s42/best.pth [--device cpu]
+      one trained network
 """
+import argparse
 import time
+
 import numpy as np
 import torch
-import yaml
 
 import src.models as models
+from src.reconstruction.cs import _ensure_A_MN, _soft_threshold_t, dct_2d_matrix
+from src.utils.checkpoint import load_checkpoint
+from src.utils.config_parser import load_config
 from src.utils.ghost_patterns import get_hadamard_matrix
-from src.reconstruction.cs import dct_2d_matrix, _soft_threshold_t, _ensure_A_MN
 
-DEVICE = "cuda"
-IMG = 128
-M = 512
-N = IMG * IMG          # 16384
-B = 1
-WARMUP, RUNS = 50, 200
-torch.backends.cudnn.benchmark = True
+IMG, M, WARMUP, RUNS = 128, 512, 50, 200
+N = IMG * IMG
 
 
-def make(cfg_path):
-    cfg = yaml.safe_load(open(cfg_path, encoding="utf-8"))
-    name = cfg["model"]["name"]
-    return name, getattr(models, name)(**cfg["model"]["params"]).eval().to(DEVICE)
+def build(cfg, device):
+    return getattr(models, cfg["model"]["name"])(**cfg["model"]["params"]).eval().to(device)
 
 
-def call(model, x):
-    out = model(x)
-    return out["logits"] if isinstance(out, dict) else out
+@torch.no_grad()
+def timeit(name, fn, device):
+    sync = torch.cuda.synchronize if device == "cuda" else lambda: None
+    for _ in range(WARMUP):
+        fn()
+    ms = []
+    for _ in range(RUNS):
+        sync()
+        t0 = time.perf_counter()
+        fn()
+        sync()
+        ms.append((time.perf_counter() - t0) * 1e3)
+    print(f"{name:28s} mean {np.mean(ms):7.2f} ms   median {np.median(ms):7.2f}   std {np.std(ms):5.2f}   p90 {np.percentile(ms, 90):7.2f}")
+    return np.mean(ms)
 
 
-# models, randomly initialized
-n_stsf, stsf = make("configs/experiments/rev_carvana_tpls.yaml")       # GRUUNetPP
-n_spifs, spifs = make("configs/experiments/rev_carvana_fcn.yaml")      # FCNUNetPP
-n_seg, seg = make("configs/experiments/rev_carvana_traditional.yaml")  # BaselineUNetPP
-
-bucket = torch.randn(B, M, device=DEVICE)
-
-# operators, loaded once and not timed
-H_acquired = torch.from_numpy(get_hadamard_matrix(N, M)).float().to(DEVICE)    # GI: (M,N)
-patterns = _ensure_A_MN(get_hadamard_matrix(N, M), IMG)                        # ADMM: (M,N)
-Psi = torch.from_numpy(dct_2d_matrix(IMG)).float().to(DEVICE)
-A_Psi = torch.from_numpy(patterns).float().to(DEVICE) @ Psi
-AT_Psi, Psi_T = A_Psi.t().contiguous(), Psi.t().contiguous()
-inv_term = torch.linalg.inv(torch.eye(M, device=DEVICE) + (A_Psi @ AT_Psi) / 1.0)
+def to_unit(img):
+    lo, hi = img.amin(dim=[1, 2], keepdim=True), img.amax(dim=[1, 2], keepdim=True)
+    return ((img - lo) / (hi - lo + 1e-8)).unsqueeze(1)
 
 
-def gi_core(bk):
-    img = (bk @ H_acquired).view(B, IMG, IMG)
-    img = img - img.mean(dim=[1, 2], keepdim=True)
-    mn = img.amin(dim=[1, 2], keepdim=True); mx = img.amax(dim=[1, 2], keepdim=True)
-    return ((img - mn) / (mx - mn + 1e-8)).unsqueeze(1)
+def compare():
+    device = "cuda"
+    stsf, spifs, segmenter = (build(load_config(f"rev_carvana_{m}"), device) for m in ("tpls", "fcn", "traditional"))
+    y = torch.randn(1, M, device=device)
+    H = torch.from_numpy(get_hadamard_matrix(N, M)).float().to(device)
+    patterns = torch.from_numpy(_ensure_A_MN(get_hadamard_matrix(N, M), IMG)).float().to(device)
+    Psi = torch.from_numpy(dct_2d_matrix(IMG)).float().to(device)
+    A = patterns @ Psi
+    At, Psi_t = A.t().contiguous(), Psi.t().contiguous()
+    inverse = torch.linalg.inv(torch.eye(M, device=device) + A @ At)
+
+    def hsi():
+        img = (y @ H).view(1, IMG, IMG)
+        return to_unit(img - img.mean(dim=[1, 2], keepdim=True))
+
+    def admm(steps=100, l1=0.01):  # rho = 1
+        z = torch.zeros(1, N, device=device)
+        u = torch.zeros_like(z)
+        for _ in range(steps):
+            v = z - u
+            alpha = v + ((y - v @ At) @ inverse) @ A
+            z = _soft_threshold_t(alpha + u, l1)
+            u = u + alpha - z
+        return to_unit((alpha @ Psi_t).view(1, IMG, IMG))
+
+    print(torch.cuda.get_device_name(0))
+    base = timeit("STSF", lambda: stsf(y), device)
+    for name, fn in (("SPIFS", lambda: spifs(y)), ("HSI, then segment", lambda: segmenter(hsi())),
+                     ("ADMM-L1, then segment", lambda: segmenter(admm()))):
+        print(f"{'':28s} {timeit(name, fn, device) / base:.2f}x STSF")
 
 
-def admm_core(bk, steps=100, rho=1.0, lam=0.01):
-    y = bk
-    alpha = torch.zeros(B, N, device=DEVICE); z = torch.zeros_like(alpha); u = torch.zeros_like(alpha)
-    for _ in range(steps):
-        v = z - u
-        mid = (y - v @ AT_Psi) @ inv_term
-        alpha = v + (mid @ A_Psi) / rho
-        z = _soft_threshold_t(alpha + u, lam / rho); u = u + alpha - z
-    img = torch.nan_to_num((alpha @ Psi_T).view(B, IMG, IMG))
-    mn = img.amin(dim=[1, 2], keepdim=True); mx = img.amax(dim=[1, 2], keepdim=True)
-    return torch.clamp((img - mn) / torch.clamp(mx - mn, min=1e-8), 0, 1).unsqueeze(1)
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--ckpt", help="time this trained network only")
+    ap.add_argument("--device", default="cuda", choices=["cuda", "cpu"])
+    ap.add_argument("--allow_unsafe_pickle", action="store_true",
+                    help="allow weights_only=False only for a checkpoint you independently trust")
+    args = ap.parse_args()
+    if not args.ckpt:
+        torch.backends.cudnn.benchmark = True
+        return compare()
+    ck = load_checkpoint(args.ckpt, map_location="cpu", allow_unsafe_pickle=args.allow_unsafe_pickle)
+    cfg = ck["config"]
+    model = build(cfg, args.device)
+    model.load_state_dict(ck["model_state_dict"])
+    x = torch.randn(1, cfg["data"]["bucket_size"], device=args.device)
+    timeit(cfg["model"]["name"], lambda: model(x), args.device)
 
 
-def timeit(fn):
-    with torch.no_grad():
-        for _ in range(WARMUP):
-            fn()
-        torch.cuda.synchronize()
-        ts = []
-        for _ in range(RUNS):
-            torch.cuda.synchronize(); t0 = time.perf_counter()
-            fn()
-            torch.cuda.synchronize(); ts.append((time.perf_counter() - t0) * 1e3)
-    return np.asarray(ts)
-
-
-cases = [
-    ("STSF (ours, image-free)", lambda: call(stsf, bucket)),
-    ("SPIFS (image-free)",       lambda: call(spifs, bucket)),
-    ("HSI/GI -> segment",        lambda: call(seg, gi_core(bucket))),
-    ("ADMM-L1 (100 it) -> segment", lambda: call(seg, admm_core(bucket))),
-]
-
-print(f"device={torch.cuda.get_device_name(0)}  batch={B}  warmup={WARMUP} runs={RUNS}")
-print(f"models: STSF={n_stsf} SPIFS={n_spifs} segmenter={n_seg}\n")
-res = {}
-for name, fn in cases:
-    t = timeit(fn); res[name] = t
-    print(f"{name:32s}  mean {t.mean():7.2f} ms   median {np.median(t):7.2f}   "
-          f"std {t.std():5.2f}   p90 {np.percentile(t,90):7.2f}")
-
-base = res["STSF (ours, image-free)"].mean()
-print("\nrelative to STSF (lower latency is better):")
-for name, t in res.items():
-    print(f"  {name:32s}  {t.mean()/base:5.2f}x")
+if __name__ == "__main__":
+    main()

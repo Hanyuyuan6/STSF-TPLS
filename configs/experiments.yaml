@@ -1,0 +1,47 @@
+# Every experiment of the paper. A run name is put together from the parts below:
+#   rev_<dataset>_<method>        tpls (ours), no_aux, fixed, fcn (static projection), traditional (segments an image)
+#   ta_<dataset>_<hsi|cs>         reconstruct first; trained on the images that scripts/recon_dump.py writes
+#   lift_wbc_<lift>               the shared network with another 1D-to-2D lift: gru srconv attn inr mamba kan
+# and one optional ending:
+#   _m<M> readings instead of 512   _tn<dB> training noise   _perm<seed> another reading order   _naug20 _naugmix noisy reconstructions
+datasets:
+  carvana:
+    data: {train_dir: data_rev/carvana/train, val_dir: data_rev/carvana/val}
+    training: {early_stopping_patience: 100}
+  mnist:
+    data: {dataset: mnist, train_dir: data_rev/mnist/train, val_dir: data_rev/mnist/val}
+    training: {epochs: 60, batch_size: 32, early_stopping_patience: 60, scheduler_params: {T_max: 60}}
+  wbc:
+    data: {dataset: wbc, train_dir: data_rev/wbc/train, val_dir: data_rev/wbc/val, classes: 3}
+    model: {params: {classes: 3}}
+    training: {epochs: 180, batch_size: 6, early_stopping_patience: 180, scheduler_params: {T_max: 180}}
+
+methods:
+  tpls: &ours
+    model:
+      name: GRUUNetPP
+      params: &lift_net {bucket_size: 512, init_feat_hw: 16, init_feat_ch: 32, hidden_size: 256, num_layers: 3, seq_pool: meanlast, seed_ch: 16,
+        use_multi_scale: true, use_residual: false, use_aux_recon_head: true, use_se: false, use_cbam: false, use_eca: false, use_scse: false,
+        ms_blocks: 2, dp_prob: 0.05, dropout: 0.1, upsample_target_ratio: 0.25}
+    training: {loss: {aux_recon_weight: 1.0, adaptive_loss: {enable: true}}}
+  no_aux:
+    model: {name: GRUUNetPP, params: *lift_net}
+    training: {loss: {aux_recon_weight: 0.0}}
+  fixed:
+    model: {name: GRUUNetPP, params: *lift_net}
+    training: {loss: {seg_weight: 0.5, aux_recon_weight: 0.5}}
+  fcn:
+    model:
+      name: FCNUNetPP
+      params: {bucket_size: 512, init_feat_hw: 32, init_feat_ch: 1, fsrcnn_d: 56, fsrcnn_s: 12, fsrcnn_m: 4, unetpp_in_ch: 64, unetpp_base: 64,
+        use_se: false, use_cbam: false, use_aspp: false, use_aux_recon_head: true}
+    training: {loss: {aux_recon_weight: 0.0}}
+  traditional:
+    model: {name: BaselineUNetPP, params: {in_ch: 1, use_se: false, use_cbam: false, use_aspp: false}}
+    training: {loss: {aux_recon_weight: 0.0}}
+  lift:
+    model:
+      name: LiftUNetPP
+      params: {bucket_size: 512, init_feat_hw: 16, init_feat_ch: 32, use_multi_scale: true, use_aux_recon_head: true, use_se: false,
+        use_cbam: false, use_eca: false, use_scse: false, ms_blocks: 2, dp_prob: 0.05, upsample_target_ratio: 0.25}
+    training: {loss: {aux_recon_weight: 1.0, adaptive_loss: {enable: true}}}

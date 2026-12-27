@@ -2,9 +2,8 @@
 exact cases (perfect prediction, WBC gray levels, Hadamard orthogonality), the parameter counts, the loss
 schedule, and the vehicle-disjoint split.
 
-Run:  pytest test/ -v   (needs the full environment; src.models imports torch, kornia and tensorboard)
+Run:  pytest tests/ -v   (needs the full environment; src.models imports torch, kornia and tensorboard)
 """
-import os
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +13,7 @@ from scripts.prepare_seg_datasets import SegmentationDatasetPreparer
 from src.datasets.specific_datasets import canonical_gray_map
 from src.metrics.segmentation_metrics import batch_segmentation_metrics
 from src.trainer import SegmentationTrainer
+from src.utils.config_parser import load_config
 from src.utils.ghost_patterns import get_hadamard_matrix
 
 
@@ -66,10 +66,8 @@ def test_hadamard_rows_orthogonal_exact():
 ])
 def test_param_counts_match_release(cfg, claim, tol):
     """Each architecture built from its shipped config has the reported parameter count."""
-    import yaml
     import src.models as models
-    p = os.path.join(os.path.dirname(__file__), "..", "configs", "experiments", cfg + ".yaml")
-    c = yaml.safe_load(open(p, encoding="utf-8"))
+    c = load_config(cfg)
     model = getattr(models, c["model"]["name"])(**c["model"]["params"])
     n = sum(pp.numel() for pp in model.parameters()) / 1e6
     assert abs(n - claim) <= tol, f"{cfg}={n:.2f}M expected {claim}±{tol}"

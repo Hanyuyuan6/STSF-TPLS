@@ -63,7 +63,7 @@ def _git_state():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default="configs/experiments/rev_mnist_tpls.yaml")
+    parser.add_argument("--config", default="rev_mnist_tpls")
     parser.add_argument("--output_dir", default="results/gradient_diagnostics")
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--seed", type=int, default=42)
