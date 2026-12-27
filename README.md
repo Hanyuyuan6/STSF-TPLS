@@ -45,7 +45,7 @@ Each row is trained with `python -m scripts.train --config <run> --seed 42` (the
 
 `bash scripts/run_all.sh` trains and scores all noise-free runs at 3.13% with one seed, and `MODE=full bash scripts/run_all.sh` with the
 paper's three. To draw the reconstruct-first masks at 20 dB of Figs. 3 and S6, use
-`scripts/ta_infer_20db.py` in the tag `arxiv-v3`. The analyses of Fig. 4 and Table S6 have no script here. The gradients of Table S4 were measured with the stages ending after whole epochs (80/120/160 steps); the
+`scripts/ta_infer_20db.py` in the tag `arxiv-v3`. The gradients of Table S4 were measured with the stages ending after whole epochs (80/120/160 steps); the
 script uses 108/108/144, so it does not reproduce them exactly.
 
 ## Runs
