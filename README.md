@@ -11,6 +11,8 @@ During training an auxiliary branch learns to reconstruct the image under a stag
 Code for **"The Lift Spectrum: How Measurement-to-Space Mapping Shapes Noise Robustness in Single-Pixel Sensing"**
 ([arXiv:2607.22077](https://arxiv.org/abs/2607.22077)). The code as it stood for version 3 of the preprint is the tag `arxiv-v3`.
 
+First author: [Yuyuan Han](https://hanyuyuan6.github.io/)
+
 ## Quick start
 
 ```bash
