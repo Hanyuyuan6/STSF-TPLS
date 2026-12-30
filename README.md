@@ -5,8 +5,9 @@
 [![CI](https://github.com/Hanyuyuan6/STSF-TPLS/actions/workflows/tests.yml/badge.svg)](https://github.com/Hanyuyuan6/STSF-TPLS/actions)
 
 Segments a scene straight from single-pixel measurements, without reconstructing an image first. A bidirectional GRU reads the
-measurement sequence, a content-adaptive cross-attention lift maps it onto a 2D feature grid, and a U-Net++ decoder draws the mask (STSF).
-During training an auxiliary branch learns to reconstruct the image under a staged loss schedule (TPLS); the mask never uses its output.
+measurement sequence, a content-adaptive cross-attention lift maps it onto a 2D feature grid, and a U-Net++ decoder draws the
+mask: spatiotemporal soft fusion (STSF). During training an auxiliary branch learns to reconstruct the image under a
+task-prioritized loss schedule (TPLS); the mask never uses its output.
 
 Code for **"The Lift Spectrum: How Measurement-to-Space Mapping Shapes Noise Robustness in Single-Pixel Sensing"**
 ([arXiv:2607.22077](https://arxiv.org/abs/2607.22077)). The code as it stood for version 3 of the preprint is the tag `arxiv-v3`.
